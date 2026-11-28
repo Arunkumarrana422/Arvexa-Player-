@@ -85,6 +85,7 @@ fun NovaPlayerTheme(
     themePreference: ThemePreference = ThemePreference.DARK,
     appThemeColor: AppThemeColor = AppThemeColor.DEFAULT,
     dynamicColor: Boolean = false,
+    forceDarkSystemBars: Boolean = false,
     content: @Composable () -> Unit
 ) {
     ThemeColorManager.setAppThemeColor(appThemeColor)
@@ -105,10 +106,11 @@ fun NovaPlayerTheme(
         SideEffect {
             val window = (view.context as? Activity)?.window
             if (window != null) {
+                val useLightSystemBars = !darkTheme && !forceDarkSystemBars
                 window.statusBarColor = colorScheme.background.toArgb()
                 window.navigationBarColor = colorScheme.background.toArgb()
-                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme
-                WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !darkTheme
+                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = useLightSystemBars
+                WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = useLightSystemBars
             }
         }
     }

@@ -1,17 +1,21 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -46,6 +50,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -53,13 +58,16 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.theme.NovaAccent
 import com.example.ui.theme.NovaPrimary
 import com.example.ui.theme.NovaSecondary
+import com.example.ui.theme.isNightMode
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EqualizerPanelContent(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    isForVideo: Boolean = true
+    isForVideo: Boolean = true,
+    useFrostedGlass: Boolean = false,
+    forceDarkGlass: Boolean = false
 ) {
     val audioPlayerManager = remember { com.example.player.AudioPlayerManager.activeInstance }
     val novaPlayerManager = remember { com.example.player.NovaPlayerManager.activeInstance }
@@ -103,12 +111,41 @@ fun EqualizerPanelContent(
     val presets = listOf("Custom", "Normal", "Pop", "Rock", "Jazz", "Bass Boost", "Vocal", "Heavy Metal", "Flat")
 
     // Theme color definitions
-    val titleTextColor = if (isForVideo) Color.White else MaterialTheme.colorScheme.onSurface
-    val subtitleTextColor = if (isForVideo) Color(0xB3FFFFFF) else MaterialTheme.colorScheme.onSurfaceVariant
-    val dividerColor = if (isForVideo) Color(0x26FFFFFF) else MaterialTheme.colorScheme.outlineVariant
-    val unselectedChipBg = if (isForVideo) Color(0x22FFFFFF) else MaterialTheme.colorScheme.surfaceVariant
-    val unselectedChipBorder = if (isForVideo) Color(0x33FFFFFF) else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
-    val unselectedChipText = if (isForVideo) Color.White else MaterialTheme.colorScheme.onSurface
+    val isDark = isNightMode()
+    val useDarkGlassText = isForVideo || forceDarkGlass || (useFrostedGlass && isDark)
+    val useLightGlassText = useFrostedGlass && !isForVideo && !forceDarkGlass && !isDark
+    val effectiveAccent = if (useLightGlassText) lerp(NovaAccent, Color(0xFF0F172A), 0.22f) else NovaAccent
+
+    val titleTextColor = when {
+        useDarkGlassText -> Color.White
+        useLightGlassText -> Color(0xFF0F172A)
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val subtitleTextColor = when {
+        useDarkGlassText -> Color.White.copy(alpha = 0.76f)
+        useLightGlassText -> Color(0xFF334155)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val dividerColor = when {
+        useDarkGlassText -> Color.White.copy(alpha = 0.14f)
+        useLightGlassText -> Color(0xFF0F172A).copy(alpha = 0.10f)
+        else -> MaterialTheme.colorScheme.outlineVariant
+    }
+    val unselectedChipBg = when {
+        useDarkGlassText -> Color.White.copy(alpha = 0.11f)
+        useLightGlassText -> Color.White.copy(alpha = 0.56f)
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val unselectedChipBorder = when {
+        useDarkGlassText -> Color.White.copy(alpha = 0.24f)
+        useLightGlassText -> Color(0xFF64748B).copy(alpha = 0.30f)
+        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+    }
+    val unselectedChipText = when {
+        useDarkGlassText -> Color.White.copy(alpha = 0.94f)
+        useLightGlassText -> Color(0xFF0F172A)
+        else -> MaterialTheme.colorScheme.onSurface
+    }
 
     Column(
         modifier = modifier
@@ -159,9 +196,22 @@ fun EqualizerPanelContent(
                 },
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
-                    checkedTrackColor = NovaAccent,
-                    uncheckedTrackColor = if (isForVideo) Color(0x33FFFFFF) else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-                    uncheckedThumbColor = if (isForVideo) Color(0x88FFFFFF) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    checkedTrackColor = effectiveAccent,
+                    uncheckedTrackColor = when {
+                        useDarkGlassText -> Color.White.copy(alpha = 0.18f)
+                        useLightGlassText -> Color(0xFF64748B).copy(alpha = 0.22f)
+                        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                    },
+                    uncheckedThumbColor = when {
+                        useDarkGlassText -> Color.White.copy(alpha = 0.80f)
+                        useLightGlassText -> Color.White
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    },
+                    uncheckedBorderColor = when {
+                        useDarkGlassText -> Color.White.copy(alpha = 0.30f)
+                        useLightGlassText -> Color(0xFF64748B).copy(alpha = 0.35f)
+                        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                    }
                 ),
                 modifier = Modifier
                     .scale(0.82f)
@@ -175,7 +225,7 @@ fun EqualizerPanelContent(
         Text(
             text = "PRESETS",
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = if (isEqEnabled) NovaAccent else NovaAccent.copy(alpha = 0.4f)
+            color = if (isEqEnabled) effectiveAccent else effectiveAccent.copy(alpha = 0.65f)
         )
         Spacer(modifier = Modifier.height(8.dp))
 
@@ -184,18 +234,18 @@ fun EqualizerPanelContent(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .graphicsLayer { alpha = if (isEqEnabled) 1f else 0.4f }
+                .graphicsLayer { alpha = if (isEqEnabled) 1f else 0.56f }
         ) {
             presets.forEach { preset ->
                 val isSelected = selectedPreset == preset && isEqEnabled
-                val chipBorder = if (!isEqEnabled) unselectedChipBorder.copy(alpha = 0.2f)
-                                 else if (isSelected) NovaAccent
+                val chipBorder = if (!isEqEnabled) unselectedChipBorder
+                                 else if (isSelected) effectiveAccent
                                  else unselectedChipBorder
-                val chipBg = if (!isEqEnabled) unselectedChipBg.copy(alpha = 0.3f)
-                             else if (isSelected) NovaAccent.copy(alpha = 0.25f)
+                val chipBg = if (!isEqEnabled) unselectedChipBg
+                             else if (isSelected) effectiveAccent.copy(alpha = if (useLightGlassText) 0.18f else 0.25f)
                              else unselectedChipBg
-                val chipTextColor = if (!isEqEnabled) unselectedChipText.copy(alpha = 0.4f)
-                                    else if (isSelected) NovaAccent
+                val chipTextColor = if (!isEqEnabled) unselectedChipText
+                                    else if (isSelected) effectiveAccent
                                     else unselectedChipText
 
                 Box(
@@ -235,7 +285,7 @@ fun EqualizerPanelContent(
         Text(
             text = "5-BAND EQUALIZER",
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = if (isEqEnabled) NovaAccent else NovaAccent.copy(alpha = 0.4f)
+            color = if (isEqEnabled) effectiveAccent else effectiveAccent.copy(alpha = 0.65f)
         )
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -253,7 +303,9 @@ fun EqualizerPanelContent(
                 label = name,
                 value = value,
                 enabled = isEqEnabled,
-                isForVideo = isForVideo,
+                useDarkGlassText = useDarkGlassText,
+                useLightGlassText = useLightGlassText,
+                accentColor = effectiveAccent,
                 onValueChange = { newVal ->
                     if (isEqEnabled) {
                         if (isForVideo) {
@@ -272,7 +324,7 @@ fun EqualizerPanelContent(
         Text(
             text = "SOUND ENHANCEMENTS",
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = if (isEqEnabled) NovaAccent else NovaAccent.copy(alpha = 0.4f)
+            color = if (isEqEnabled) effectiveAccent else effectiveAccent.copy(alpha = 0.65f)
         )
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -280,7 +332,9 @@ fun EqualizerPanelContent(
             label = "Bass Boost",
             value = bassBoost,
             enabled = isEqEnabled,
-            isForVideo = isForVideo,
+            useDarkGlassText = useDarkGlassText,
+            useLightGlassText = useLightGlassText,
+            accentColor = effectiveAccent,
             onValueChange = { newVal ->
                 if (isEqEnabled) {
                     if (isForVideo) {
@@ -296,7 +350,9 @@ fun EqualizerPanelContent(
             label = "3D Surround Virtualizer",
             value = virtualizer,
             enabled = isEqEnabled,
-            isForVideo = isForVideo,
+            useDarkGlassText = useDarkGlassText,
+            useLightGlassText = useLightGlassText,
+            accentColor = effectiveAccent,
             onValueChange = { newVal ->
                 if (isEqEnabled) {
                     if (isForVideo) {
@@ -318,19 +374,37 @@ private fun EqBandSlider(
     label: String,
     value: Float,
     enabled: Boolean,
-    isForVideo: Boolean,
+    useDarkGlassText: Boolean,
+    useLightGlassText: Boolean,
+    accentColor: Color,
     onValueChange: (Float) -> Unit
 ) {
-    val enabledTextColor = if (isForVideo) Color.White else MaterialTheme.colorScheme.onSurface
-    val disabledTextColor = if (isForVideo) Color(0x66FFFFFF) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-    val inactiveTrackColor = if (isForVideo) Color(0x33FFFFFF) else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
-    val thumbBorderColor = if (isForVideo) Color.White else MaterialTheme.colorScheme.surface
+    val enabledTextColor = when {
+        useDarkGlassText -> Color.White
+        useLightGlassText -> Color(0xFF0F172A)
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val disabledTextColor = when {
+        useDarkGlassText -> Color.White.copy(alpha = 0.85f)
+        useLightGlassText -> Color(0xFF334155)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+    }
+    val inactiveTrackColor = when {
+        useDarkGlassText -> Color.White.copy(alpha = 0.22f)
+        useLightGlassText -> Color(0xFF0F172A).copy(alpha = 0.16f)
+        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+    }
+    val thumbBorderColor = when {
+        useDarkGlassText -> Color.White.copy(alpha = 0.90f)
+        useLightGlassText -> Color.White
+        else -> MaterialTheme.colorScheme.surface
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .graphicsLayer { alpha = if (enabled) 1f else 0.4f }
+            .graphicsLayer { alpha = if (enabled) 1f else 0.56f }
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -343,7 +417,7 @@ private fun EqBandSlider(
             )
             Text(
                 text = "${(value * 100).toInt()}%",
-                color = if (enabled) NovaAccent else disabledTextColor,
+                color = if (enabled) accentColor else accentColor.copy(alpha = 0.85f),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -353,19 +427,19 @@ private fun EqBandSlider(
             onValueChange = onValueChange,
             enabled = enabled,
             colors = SliderDefaults.colors(
-                thumbColor = NovaAccent,
-                activeTrackColor = NovaAccent,
+                thumbColor = accentColor,
+                activeTrackColor = accentColor,
                 inactiveTrackColor = inactiveTrackColor,
-                disabledThumbColor = disabledTextColor,
-                disabledActiveTrackColor = inactiveTrackColor.copy(alpha = 0.5f),
-                disabledInactiveTrackColor = inactiveTrackColor.copy(alpha = 0.2f)
+                disabledThumbColor = accentColor.copy(alpha = 0.65f),
+                disabledActiveTrackColor = accentColor.copy(alpha = 0.55f),
+                disabledInactiveTrackColor = inactiveTrackColor.copy(alpha = 0.6f)
             ),
             thumb = {
                 Box(
                     modifier = Modifier
                         .size(16.dp)
                         .background(
-                            color = if (enabled) NovaAccent else disabledTextColor,
+                            color = if (enabled) accentColor else accentColor.copy(alpha = 0.75f),
                             shape = CircleShape
                         )
                         .border(
@@ -380,11 +454,123 @@ private fun EqBandSlider(
                     sliderState = sliderState,
                     modifier = Modifier.height(3.dp),
                     colors = SliderDefaults.colors(
-                        activeTrackColor = NovaAccent,
-                        inactiveTrackColor = inactiveTrackColor
+                        activeTrackColor = accentColor,
+                        inactiveTrackColor = inactiveTrackColor,
+                        disabledActiveTrackColor = accentColor.copy(alpha = 0.75f),
+                        disabledInactiveTrackColor = inactiveTrackColor
                     )
                 )
             }
+        )
+    }
+}
+
+@Composable
+fun FrostedGlassSheetBox(
+    useDarkGlass: Boolean = true,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+
+    val glassGradient = if (useDarkGlass) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to Color(0xFF0E1629).copy(alpha = 0.46f),
+                0.35f to Color(0xFF0B1222).copy(alpha = 0.54f),
+                1.0f to Color(0xFF070C18).copy(alpha = 0.66f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to Color.White.copy(alpha = 0.62f),
+                0.4f to Color(0xFFF8FAFC).copy(alpha = 0.70f),
+                1.0f to Color(0xFFF1F5F9).copy(alpha = 0.78f)
+            )
+        )
+    }
+
+    val topSpecularHighlight = if (useDarkGlass) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to Color.White.copy(alpha = 0.16f),
+                0.22f to Color.White.copy(alpha = 0.04f),
+                1.0f to Color.Transparent
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to Color.White.copy(alpha = 0.48f),
+                0.22f to Color.White.copy(alpha = 0.12f),
+                1.0f to Color.Transparent
+            )
+        )
+    }
+
+    val glassBorderBrush = if (useDarkGlass) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.36f),
+                Color.White.copy(alpha = 0.10f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.88f),
+                Color(0xFF94A3B8).copy(alpha = 0.25f)
+            )
+        )
+    }
+
+    val dragHandleColor = if (useDarkGlass) Color.White.copy(alpha = 0.45f) else Color(0xFF64748B).copy(alpha = 0.42f)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(sheetShape)
+            .background(glassGradient)
+            .background(topSpecularHighlight)
+            .border(BorderStroke(1.dp, glassBorderBrush), sheetShape)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 10.dp, bottom = 2.dp)
+                    .width(40.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(dragHandleColor)
+                    .align(Alignment.CenterHorizontally)
+            )
+            content()
+        }
+    }
+}
+
+@Composable
+fun FrostedGlassEqualizerContainer(
+    onDismiss: () -> Unit,
+    isForVideo: Boolean = false,
+    forceDarkGlass: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val isDark = isNightMode()
+    val useDarkGlass = isForVideo || forceDarkGlass || isDark
+
+    FrostedGlassSheetBox(
+        useDarkGlass = useDarkGlass,
+        modifier = modifier
+    ) {
+        EqualizerPanelContent(
+            onDismiss = onDismiss,
+            isForVideo = isForVideo,
+            useFrostedGlass = true,
+            forceDarkGlass = forceDarkGlass
         )
     }
 }
@@ -395,20 +581,22 @@ fun EqualizerBottomSheet(
     onDismiss: () -> Unit,
     isForVideo: Boolean = true
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isDark = isNightMode()
+    val useDarkGlass = isForVideo || isDark
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = if (isForVideo) Color(0x8C0F172A) else MaterialTheme.colorScheme.surface,
-        contentColor = if (isForVideo) Color.White else MaterialTheme.colorScheme.onSurface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = Color.Transparent,
+        scrimColor = Color.Black.copy(alpha = if (useDarkGlass) 0.22f else 0.14f),
+        contentColor = if (useDarkGlass) Color.White else Color(0xFF0F172A),
         dragHandle = null
     ) {
-        Column(modifier = Modifier.statusBarsPadding()) {
-            EqualizerPanelContent(
-                onDismiss = onDismiss,
-                isForVideo = isForVideo
-            )
-        }
+        FrostedGlassEqualizerContainer(
+            onDismiss = onDismiss,
+            isForVideo = isForVideo
+        )
     }
 }

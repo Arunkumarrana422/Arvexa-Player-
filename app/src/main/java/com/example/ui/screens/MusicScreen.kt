@@ -21,15 +21,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
@@ -296,6 +296,14 @@ fun MusicScreen(
         selectedPlaylist?.let { sp -> playlists.find { it.id == sp.id } ?: sp }
     }
 
+    // Hoisted scroll states above sub-screen early returns so backing out preserves exact scroll position
+    val tracksListState = rememberLazyListState()
+    val artistsListState = rememberLazyListState()
+    val albumsGridState = rememberLazyGridState()
+    val foldersListState = rememberLazyListState()
+    val playlistsListState = rememberLazyListState()
+    val favoritesListState = rememberLazyListState()
+
     // Handle Sub-screen Detail Views with BackHandler for phone hardware back button
     if (currentSelectedFolder != null) {
         androidx.activity.compose.BackHandler { selectedFolder = null }
@@ -441,12 +449,6 @@ fun MusicScreen(
                         )
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (onBack != null) {
-                                IconButton(onClick = onBack) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onSurface)
-                                }
-                                Spacer(modifier = Modifier.width(4.dp))
-                            }
                             Text(
                                 text = "${filteredSongs.size} Songs",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -547,6 +549,7 @@ fun MusicScreen(
                         )
                     } else {
                         LazyColumn(
+                            state = tracksListState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(top = 6.dp, bottom = if (isMiniPlayerActive) 86.dp else 24.dp)
                         ) {
@@ -572,6 +575,7 @@ fun MusicScreen(
                         EmptyStateView(icon = Icons.Default.Person, title = "No Artists", description = "No artist tags available.")
                     } else {
                         LazyColumn(
+                            state = artistsListState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(top = 6.dp, bottom = if (isMiniPlayerActive) 86.dp else 24.dp)
                         ) {
@@ -635,12 +639,6 @@ fun MusicScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
-                                    )
                                 }
                                 if (index < artists.lastIndex) {
                                     ListItemDivider(modifier = Modifier.padding(start = 78.dp, end = 16.dp))
@@ -656,6 +654,7 @@ fun MusicScreen(
                     } else {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(2),
+                            state = albumsGridState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = if (isMiniPlayerActive) 86.dp else 24.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -724,6 +723,7 @@ fun MusicScreen(
                         EmptyStateView(icon = Icons.Default.Folder, title = "No Music Folders", description = "No audio directories found.")
                     } else {
                         LazyColumn(
+                            state = foldersListState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(top = 6.dp, bottom = if (isMiniPlayerActive) 86.dp else 24.dp)
                         ) {
@@ -759,12 +759,6 @@ fun MusicScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                                        contentDescription = null,
-                                        tint = if (isFolderPlaying) NovaAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
-                                    )
                                 }
                                 if (index < folders.lastIndex) {
                                     ListItemDivider(modifier = Modifier.padding(start = 78.dp, end = 16.dp))
@@ -795,6 +789,7 @@ fun MusicScreen(
                             )
                         } else {
                             LazyColumn(
+                                state = playlistsListState,
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(top = 4.dp, bottom = if (isMiniPlayerActive) 86.dp else 24.dp)
                             ) {
@@ -833,12 +828,6 @@ fun MusicScreen(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp)
-                                        )
                                     }
                                     if (index < playlists.lastIndex) {
                                         ListItemDivider(modifier = Modifier.padding(start = 78.dp, end = 16.dp))
@@ -858,6 +847,7 @@ fun MusicScreen(
                         )
                     } else {
                         LazyColumn(
+                            state = favoritesListState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(top = 6.dp, bottom = if (isMiniPlayerActive) 86.dp else 24.dp)
                         ) {
@@ -905,10 +895,6 @@ fun FolderDetailScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-            Spacer(modifier = Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = folder.name,
@@ -983,10 +969,6 @@ fun AlbumDetailScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-            Spacer(modifier = Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = album.name,
@@ -1061,10 +1043,6 @@ fun ArtistDetailScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-            Spacer(modifier = Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = artist.name,
@@ -1177,10 +1155,6 @@ fun PlaylistDetailScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-            Spacer(modifier = Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = playlist.name,

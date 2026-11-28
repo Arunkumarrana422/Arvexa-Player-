@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Icon
@@ -169,10 +171,14 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val userSettings by viewModel.userSettings.collectAsState()
+            val isFullPlayerOpen by viewModel.audioPlayerManager.isFullPlayerOpen.collectAsState()
+            val currentSong by viewModel.audioPlayerManager.currentSong.collectAsState()
+            val isMusicPlayerVisible = isFullPlayerOpen && currentSong != null
 
             NovaPlayerTheme(
                 themePreference = userSettings.theme,
-                appThemeColor = userSettings.appThemeColor
+                appThemeColor = userSettings.appThemeColor,
+                forceDarkSystemBars = isMusicPlayerVisible
             ) {
                 NovaPlayerApp(
                     viewModel = viewModel,
@@ -520,6 +526,11 @@ fun NovaPlayerApp(
 
     // Main 4 tabs Pager (Default start at Folders = index 2)
     val pagerState = rememberPagerState(initialPage = 2) { 4 }
+    val videosListState = rememberLazyListState()
+    val videosGridState = rememberLazyGridState()
+    val foldersListState = rememberLazyListState()
+    val foldersGridState = rememberLazyGridState()
+    val playlistsListState = rememberLazyListState()
 
     val isMainTabs = currentRoute == Screen.MainTabs.route || currentRoute == null
     val isAtMainRoot = isMainTabs && selectedFolder == null && selectedPlaylist == null && isBottomNavVisible
@@ -805,7 +816,9 @@ composable(Screen.Onboarding.route) {
                                 onAddToPlaylist = { videoToAddToPlaylist = it },
                                 onShowVideoInfo = { infoVideo = it },
                                 onDeleteVideo = { requestDeleteVideo(it) },
-                                isMiniPlayerActive = isMiniPlayerActive
+                                isMiniPlayerActive = isMiniPlayerActive,
+                                listState = videosListState,
+                                gridState = videosGridState
                             )
 
                             2 -> FoldersScreen(
@@ -830,7 +843,9 @@ composable(Screen.Onboarding.route) {
                                 onAddToPlaylist = { videoToAddToPlaylist = it },
                                 onShowVideoInfo = { infoVideo = it },
                                 onDeleteVideo = { requestDeleteVideo(it) },
-                                isMiniPlayerActive = isMiniPlayerActive
+                                isMiniPlayerActive = isMiniPlayerActive,
+                                overviewListState = foldersListState,
+                                overviewGridState = foldersGridState
                             )
 
                             3 -> PlaylistsScreen(
@@ -857,7 +872,8 @@ composable(Screen.Onboarding.route) {
                                 onAddToPlaylist = { videoToAddToPlaylist = it },
                                 onShowVideoInfo = { infoVideo = it },
                                 onToggleBottomBarVisibility = { viewModel.setBottomNavVisible(it) },
-                                isMiniPlayerActive = isMiniPlayerActive
+                                isMiniPlayerActive = isMiniPlayerActive,
+                                listState = playlistsListState
                             )
                         }
                     }

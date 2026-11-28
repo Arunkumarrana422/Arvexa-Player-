@@ -1,8 +1,15 @@
 package com.example.ui.components
 
+import android.app.Activity
 import android.content.ContentUris
 import android.net.Uri
+import android.os.Build
 import coil.compose.AsyncImage
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -13,12 +20,14 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -32,8 +41,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Equalizer
@@ -57,6 +68,7 @@ import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -183,12 +195,19 @@ fun FullMusicPlayerBottomSheet(
     )
 
     val isDark = isNightMode()
-    // Light mode -> deep blurred backdrop + crisp white text; Dark mode -> luminous pastel backdrop + crisp black text
-    val useDeepBackdropWithWhiteText = !isDark
+    // Music Player always uses default Dark Mode (deep blurred backdrop + crisp white text) regardless of system Light/Dark mode
+    val useDeepBackdropWithWhiteText = true
     val ambientStyle = rememberSongAmbientStyle(song)
     val adaptiveColors = remember(useDeepBackdropWithWhiteText) {
         resolvePlayerAdaptiveColors(useLightText = useDeepBackdropWithWhiteText)
     }
+
+    val isAnyPlayerSheetOpen = showQueueSheet || showEqualizerSheet || showSpeedSheet || showSleepTimerSheet
+    val playerBackdropBlur by animateDpAsState(
+        targetValue = if (isAnyPlayerSheetOpen) 12.dp else 0.dp,
+        animationSpec = tween(durationMillis = 260),
+        label = "player_eq_backdrop_blur"
+    )
 
     ModalBottomSheet(
         onDismissRequest = onClose,
@@ -199,7 +218,18 @@ fun FullMusicPlayerBottomSheet(
         dragHandle = null,
         modifier = Modifier.fillMaxSize().testTag("full_music_player_sheet")
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        ForceWhiteSystemBars()
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (playerBackdropBlur > 0.dp && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        Modifier.blur(playerBackdropBlur)
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
             MusicPlayerAmbientBackground(
                 style = ambientStyle,
                 useDeepBackdrop = useDeepBackdropWithWhiteText,
@@ -644,154 +674,94 @@ fun FullMusicPlayerBottomSheet(
         }
     }
 
-    // Queue Sheet
+    // Queue Sheet (Transparent Frosted Glass, expandable to top like Equalizer)
     if (showQueueSheet) {
+        val queueSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
         ModalBottomSheet(
             onDismissRequest = { showQueueSheet = false },
-            containerColor = MaterialTheme.colorScheme.surface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
-            ) {
-                Text(
-                    text = "Playing Queue (${queue.size} songs)",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(360.dp)
-                ) {
-                    itemsIndexed(queue) { index, qSong ->
-                        val isItemPlaying = index == queueIndex
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    if (isItemPlaying) NovaAccent.copy(alpha = 0.08f) else Color.Transparent
-                                )
-                                .clickable {
-                                    audioPlayerManager.playSong(qSong, queue, index)
-                                    showQueueSheet = false
-                                }
-                                .padding(horizontal = 4.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (isItemPlaying) {
-                                NowPlayingEqualizer(modifier = Modifier.size(18.dp), barColor = NovaAccent)
-                            } else {
-                                Text(
-                                    text = "${index + 1}",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.width(20.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = qSong.title,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (isItemPlaying) NovaAccent else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = qSong.artist,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                            }
-                            Text(
-                                text = qSong.durationFormatted,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (index < queue.lastIndex) {
-                            ListItemDivider(modifier = Modifier.padding(start = 34.dp, end = 4.dp))
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Equalizer Sheet
-    if (showEqualizerSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showEqualizerSheet = false },
-            containerColor = if (isDark) Color(0xFF0F1523) else MaterialTheme.colorScheme.surface,
-            contentColor = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
+            sheetState = queueSheetState,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            containerColor = Color.Transparent,
+            scrimColor = Color.Black.copy(alpha = 0.14f),
+            contentColor = Color.White,
             dragHandle = null
         ) {
-            Column(modifier = Modifier.statusBarsPadding()) {
-                EqualizerPanelContent(
-                    onDismiss = { showEqualizerSheet = false },
-                    isForVideo = false
-                )
-            }
-        }
-    }
-
-    // Speed Sheet
-    if (showSpeedSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showSpeedSheet = false },
-            containerColor = if (isDark) Color(0xFF0F1523) else MaterialTheme.colorScheme.surface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp)
-            ) {
-                Text(
-                    text = "Playback Speed",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-                speeds.forEach { spd ->
-                    val isSelected = playbackSpeed == spd
-                    val cardBorder = if (isSelected) {
-                        BorderStroke(1.5.dp, NovaAccent)
-                    } else {
-                        if (isDark) nightGlassBorder(strokeWidth = 1.dp, intensity = 1.2f) ?: BorderStroke(1.dp, Color(0xFF2A374F).copy(alpha = 0.6f))
-                        else BorderStroke(1.dp, Color(0xFFE2E8F0))
-                    }
-                    val cardBg = if (isSelected) {
-                        if (isDark) NovaAccent.copy(alpha = 0.25f) else androidx.compose.ui.graphics.lerp(Color.White, NovaAccent, 0.14f)
-                    } else {
-                        if (isDark) Color(0xFF162032).copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                    }
-                    Card(
-                        onClick = {
-                            audioPlayerManager.setSpeed(spd)
-                            showSpeedSheet = false
-                        },
+            ForceWhiteSystemBars()
+            FrostedGlassSheetBox(useDarkGlass = true) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 14.dp)
+                ) {
+                    Text(
+                        text = "Playing Queue (${queue.size} songs)",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        colors = CardDefaults.cardColors(containerColor = cardBg),
-                        border = cardBorder,
-                        shape = RoundedCornerShape(14.dp)
+                            .weight(1f, fill = false),
+                        contentPadding = PaddingValues(bottom = 16.dp)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "${spd}x ${if (spd == 1.0f) "(Normal)" else ""}",
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isSelected) NovaAccent else MaterialTheme.colorScheme.onSurface
-                            )
+                        itemsIndexed(queue) { index, qSong ->
+                            val isItemPlaying = index == queueIndex
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (isItemPlaying) NovaAccent.copy(alpha = 0.18f) else Color.Transparent
+                                    )
+                                    .clickable {
+                                        audioPlayerManager.playSong(qSong, queue, index)
+                                        showQueueSheet = false
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (isItemPlaying) {
+                                    NowPlayingEqualizer(modifier = Modifier.size(18.dp), barColor = NovaAccent)
+                                } else {
+                                    Text(
+                                        text = "${index + 1}",
+                                        color = Color.White.copy(alpha = 0.65f),
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.width(20.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = qSong.title,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (isItemPlaying) NovaAccent else Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = qSong.artist,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = qSong.durationFormatted,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.72f)
+                                )
+                            }
+                            if (index < queue.lastIndex) {
+                                HorizontalDivider(
+                                    color = Color.White.copy(alpha = 0.12f),
+                                    thickness = 0.6.dp,
+                                    modifier = Modifier.padding(start = 38.dp, end = 8.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -799,62 +769,166 @@ fun FullMusicPlayerBottomSheet(
         }
     }
 
-    // Sleep Timer Sheet
-    if (showSleepTimerSheet) {
+    // Equalizer Sheet (Transparent Frosted Glass, Dark Mode)
+    if (showEqualizerSheet) {
+        val eqSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
         ModalBottomSheet(
-            onDismissRequest = { showSleepTimerSheet = false },
-            containerColor = if (isDark) Color(0xFF0F1523) else MaterialTheme.colorScheme.surface
+            onDismissRequest = { showEqualizerSheet = false },
+            sheetState = eqSheetState,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            containerColor = Color.Transparent,
+            scrimColor = Color.Black.copy(alpha = 0.14f),
+            contentColor = Color.White,
+            dragHandle = null
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp)
-            ) {
-                Text(
-                    text = "Music Sleep Timer",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                val timers = listOf(null to "Off", 15 to "15 minutes", 30 to "30 minutes", 45 to "45 minutes", 60 to "60 minutes")
-                timers.forEach { (mins, label) ->
-                    val isSelected = sleepTimerMinutes == mins
-                    val cardBorder = if (isSelected) {
-                        BorderStroke(1.5.dp, NovaAccent)
-                    } else {
-                        if (isDark) nightGlassBorder(strokeWidth = 1.dp, intensity = 1.2f) ?: BorderStroke(1.dp, Color(0xFF2A374F).copy(alpha = 0.6f))
-                        else BorderStroke(1.dp, Color(0xFFE2E8F0))
-                    }
-                    val cardBg = if (isSelected) {
-                        if (isDark) NovaAccent.copy(alpha = 0.25f) else androidx.compose.ui.graphics.lerp(Color.White, NovaAccent, 0.14f)
-                    } else {
-                        if (isDark) Color(0xFF162032).copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                    }
-                    Card(
-                        onClick = {
-                            audioPlayerManager.setSleepTimer(mins)
-                            showSleepTimerSheet = false
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        colors = CardDefaults.cardColors(containerColor = cardBg),
-                        border = cardBorder,
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Row(
+            ForceWhiteSystemBars()
+            FrostedGlassEqualizerContainer(
+                onDismiss = { showEqualizerSheet = false },
+                isForVideo = false,
+                forceDarkGlass = true
+            )
+        }
+    }
+
+    // Speed Sheet (Transparent Frosted Glass + Pill Shape Buttons)
+    if (showSpeedSheet) {
+        val speedSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+        ModalBottomSheet(
+            onDismissRequest = { showSpeedSheet = false },
+            sheetState = speedSheetState,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            containerColor = Color.Transparent,
+            scrimColor = Color.Black.copy(alpha = 0.14f),
+            contentColor = Color.White,
+            dragHandle = null
+        ) {
+            ForceWhiteSystemBars()
+            FrostedGlassSheetBox(useDarkGlass = true) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 14.dp)
+                ) {
+                    Text(
+                        text = "Playback Speed",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+                    speeds.forEach { spd ->
+                        val isSelected = playbackSpeed == spd
+                        val cardBorder = if (isSelected) {
+                            BorderStroke(1.5.dp, NovaAccent)
+                        } else {
+                            BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+                        }
+                        val cardBg = if (isSelected) {
+                            NovaAccent.copy(alpha = 0.24f)
+                        } else {
+                            Color.White.copy(alpha = 0.10f)
+                        }
+                        Card(
+                            onClick = {
+                                audioPlayerManager.setSpeed(spd)
+                                showSpeedSheet = false
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .padding(vertical = 4.dp),
+                            colors = CardDefaults.cardColors(containerColor = cardBg),
+                            border = cardBorder,
+                            shape = CircleShape
                         ) {
-                            Text(
-                                text = label,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isSelected) NovaAccent else MaterialTheme.colorScheme.onSurface
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 13.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${spd}x ${if (spd == 1.0f) "(Normal)" else ""}",
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) NovaAccent else Color.White
+                                )
+                            }
                         }
                     }
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+            }
+        }
+    }
+
+    // Sleep Timer Sheet (Transparent Frosted Glass + Pill Shape Buttons)
+    if (showSleepTimerSheet) {
+        val sleepSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+        ModalBottomSheet(
+            onDismissRequest = { showSleepTimerSheet = false },
+            sheetState = sleepSheetState,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            containerColor = Color.Transparent,
+            scrimColor = Color.Black.copy(alpha = 0.14f),
+            contentColor = Color.White,
+            dragHandle = null
+        ) {
+            ForceWhiteSystemBars()
+            FrostedGlassSheetBox(useDarkGlass = true) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 14.dp)
+                ) {
+                    Text(
+                        text = "Music Sleep Timer",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    val timers = listOf(null to "Off", 15 to "15 minutes", 30 to "30 minutes", 45 to "45 minutes", 60 to "60 minutes")
+                    timers.forEach { (mins, label) ->
+                        val isSelected = sleepTimerMinutes == mins
+                        val cardBorder = if (isSelected) {
+                            BorderStroke(1.5.dp, NovaAccent)
+                        } else {
+                            BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+                        }
+                        val cardBg = if (isSelected) {
+                            NovaAccent.copy(alpha = 0.24f)
+                        } else {
+                            Color.White.copy(alpha = 0.10f)
+                        }
+                        Card(
+                            onClick = {
+                                audioPlayerManager.setSleepTimer(mins)
+                                showSleepTimerSheet = false
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            colors = CardDefaults.cardColors(containerColor = cardBg),
+                            border = cardBorder,
+                            shape = CircleShape
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 13.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) NovaAccent else Color.White
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
             }
         }
@@ -943,6 +1017,32 @@ fun DynamicMusicVisualizer(
                         )
                     )
             )
+        }
+    }
+}
+
+@Composable
+private fun ForceWhiteSystemBars() {
+    val view = LocalView.current
+    val context = LocalContext.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val applyWhiteIcons = {
+                val dialogWindow = (view.parent as? DialogWindowProvider)?.window
+                if (dialogWindow != null) {
+                    val controller = WindowCompat.getInsetsController(dialogWindow, view)
+                    controller.isAppearanceLightStatusBars = false
+                    controller.isAppearanceLightNavigationBars = false
+                }
+                val activityWindow = (context as? Activity)?.window
+                if (activityWindow != null) {
+                    val controller = WindowCompat.getInsetsController(activityWindow, activityWindow.decorView)
+                    controller.isAppearanceLightStatusBars = false
+                    controller.isAppearanceLightNavigationBars = false
+                }
+            }
+            applyWhiteIcons()
+            view.post { applyWhiteIcons() }
         }
     }
 }

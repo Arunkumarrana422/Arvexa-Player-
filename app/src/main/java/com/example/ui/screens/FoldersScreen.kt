@@ -12,13 +12,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
@@ -69,7 +72,9 @@ fun FoldersScreen(
     onAddToPlaylist: (Video) -> Unit,
     onShowVideoInfo: (Video) -> Unit,
     onDeleteVideo: (String) -> Unit,
-    isMiniPlayerActive: Boolean = false
+    isMiniPlayerActive: Boolean = false,
+    overviewListState: LazyListState = rememberLazyListState(),
+    overviewGridState: LazyGridState = rememberLazyGridState()
 ) {
     val currentSelectedFolder = remember(selectedFolder, folders) {
         selectedFolder?.let { sf -> folders.find { it.name == sf.name } ?: sf }
@@ -113,19 +118,6 @@ fun FoldersScreen(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
-                    onClick = { onSelectFolder(null) },
-                    modifier = Modifier.testTag("folder_back_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back to Folders",
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(4.dp))
-
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = currentSelectedFolder.name,
@@ -219,6 +211,7 @@ fun FoldersScreen(
             )
         } else if (viewMode == ViewMode.LIST) {
             LazyColumn(
+                state = overviewListState,
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("folders_screen"),
@@ -242,6 +235,7 @@ fun FoldersScreen(
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
+                state = overviewGridState,
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("folders_screen"),
