@@ -34,13 +34,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -420,6 +421,9 @@ fun VideoCard(
     onShowInfo: () -> Unit = {},
     onDelete: () -> Unit = {},
     onRemoveFromPlaylist: (() -> Unit)? = null,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showOptionsMenu by remember { mutableStateOf(false) }
@@ -440,6 +444,7 @@ fun VideoCard(
     val isPartiallyWatched = video.isPartiallyWatched || (video.lastPositionMs > 5000L && video.progressFraction in 0.02f..0.95f)
 
     val titleColor = when {
+        isSelected -> NovaAccent
         isCurrentlyPlaying -> NovaAccent
         isLatestPlayed -> NovaAccent
         else -> MaterialTheme.colorScheme.onSurface
@@ -449,11 +454,21 @@ fun VideoCard(
         modifier = modifier
             .fillMaxWidth()
             .background(
-                if (isCurrentlyPlaying) NovaAccent.copy(alpha = 0.06f) else Color.Transparent
+                when {
+                    isSelected -> NovaAccent.copy(alpha = 0.14f)
+                    isCurrentlyPlaying -> NovaAccent.copy(alpha = 0.06f)
+                    else -> Color.Transparent
+                }
             )
             .combinedClickable(
                 onClick = onClick,
-                onLongClick = { showOptionsMenu = true }
+                onLongClick = {
+                    if (onLongClick != null) {
+                        onLongClick()
+                    } else {
+                        showOptionsMenu = true
+                    }
+                }
             )
             .testTag("video_card_${video.id}")
     ) {
@@ -466,9 +481,9 @@ fun VideoCard(
             // Thumbnail Box with Duration Badge & Playing Indicator
             Box(
                 modifier = Modifier
-                    .width(130.dp)
-                    .height(82.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .width(136.dp)
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(5.dp))
             ) {
                 VideoThumbnailView(
                     video = video,
@@ -637,21 +652,14 @@ fun VideoCard(
                 }
             }
 
-            // More actions button
-            Box {
-                IconButton(
-                    onClick = { showOptionsMenu = true },
-                    modifier = Modifier
-                        .size(36.dp)
-                        .testTag("video_more_menu_${video.id}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = "Options",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+            if (isSelectionMode) {
+                Spacer(modifier = Modifier.width(10.dp))
+                Icon(
+                    imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                    contentDescription = if (isSelected) "Selected" else "Not selected",
+                    tint = if (isSelected) NovaAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.size(22.dp)
+                )
             }
         }
     }
@@ -670,6 +678,9 @@ fun VideoGridCard(
     onShowInfo: () -> Unit = {},
     onDelete: () -> Unit = {},
     onRemoveFromPlaylist: (() -> Unit)? = null,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showOptionsMenu by remember { mutableStateOf(false) }
@@ -688,6 +699,7 @@ fun VideoGridCard(
     }
 
     val titleColor = when {
+        isSelected -> NovaAccent
         isCurrentlyPlaying -> NovaAccent
         isLatestPlayed -> NovaAccent
         else -> MaterialTheme.colorScheme.onSurface
@@ -697,17 +709,25 @@ fun VideoGridCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("video_grid_card_${video.id}"),
-        shape = RoundedCornerShape(12.dp),
-        border = nightGlassBorder(isCurrentlyPlaying = isCurrentlyPlaying),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isCurrentlyPlaying) 1.5.dp else 1.dp)
+        shape = RoundedCornerShape(8.dp),
+        border = if (isSelected) BorderStroke(2.dp, NovaAccent) else nightGlassBorder(isCurrentlyPlaying = isCurrentlyPlaying),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isSelected) NovaAccent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isCurrentlyPlaying || isSelected) 1.5.dp else 1.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .combinedClickable(
                     onClick = onClick,
-                    onLongClick = { showOptionsMenu = true }
+                    onLongClick = {
+                        if (onLongClick != null) {
+                            onLongClick()
+                        } else {
+                            showOptionsMenu = true
+                        }
+                    }
                 )
         ) {
             Box(
@@ -796,6 +816,28 @@ fun VideoGridCard(
                     )
                 }
 
+                // Selection indicator top-right
+                if (isSelectionMode) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .size(22.dp)
+                            .background(
+                                if (isSelected) Color.White else Color(0x88000000),
+                                CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                            contentDescription = if (isSelected) "Selected" else "Not selected",
+                            tint = if (isSelected) NovaAccent else Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
                 val activePos = if (isCurrentlyPlaying && currentPosMs > 0L) currentPosMs else video.lastPositionMs
                 val activeFraction = if (video.durationMs > 0) (activePos.toFloat() / video.durationMs.toFloat()).coerceIn(0f, 1f) else video.progressFraction
                 if (activePos > 0 || isCurrentlyPlaying) {
@@ -811,35 +853,18 @@ fun VideoGridCard(
                 }
             }
 
-            Column(modifier = Modifier.padding(start = 8.dp, end = 2.dp, top = 6.dp, bottom = 6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = video.title,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = titleColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = { showOptionsMenu = true },
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.MoreVert,
-                            contentDescription = "Options",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
+            Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                Text(
+                    text = video.title,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Spacer(modifier = Modifier.height(2.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(end = 6.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {

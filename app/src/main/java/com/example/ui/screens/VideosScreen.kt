@@ -44,8 +44,11 @@ fun VideosScreen(
     onDeleteVideo: (String) -> Unit,
     isMiniPlayerActive: Boolean = false,
     listState: LazyListState = rememberLazyListState(),
-    gridState: LazyGridState = rememberLazyGridState()
+    gridState: LazyGridState = rememberLazyGridState(),
+    selectedVideoIds: Set<String> = emptySet(),
+    onToggleVideoSelection: (String) -> Unit = {}
 ) {
+    val isSelectionMode = selectedVideoIds.isNotEmpty()
     val latestPlayedVideoId = androidx.compose.runtime.remember(videos, currentPlayingVideoId) {
         if (currentPlayingVideoId != null) {
             currentPlayingVideoId
@@ -73,19 +76,29 @@ fun VideosScreen(
                 contentPadding = PaddingValues(top = 4.dp, bottom = if (isMiniPlayerActive) 86.dp else 24.dp)
             ) {
                 itemsIndexed(videos, key = { _, video -> video.id }) { index, video ->
+                    val isSelected = video.id in selectedVideoIds
                     VideoCard(
                         video = video,
-                        onClick = { onPlayVideo(video, videos) },
+                        onClick = {
+                            if (isSelectionMode) {
+                                onToggleVideoSelection(video.id)
+                            } else {
+                                onPlayVideo(video, videos)
+                            }
+                        },
                         isCurrentlyPlaying = (currentPlayingVideoId == video.id && isPlaying),
                         isLatestPlayed = (video.id == latestPlayedVideoId),
                         currentPosMs = currentPosMs,
                         onToggleFavorite = { onToggleFavorite(video) },
                         onAddToPlaylist = { onAddToPlaylist(video) },
                         onShowInfo = { onShowVideoInfo(video) },
-                        onDelete = { onDeleteVideo(video.id) }
+                        onDelete = { onDeleteVideo(video.id) },
+                        isSelectionMode = isSelectionMode,
+                        isSelected = isSelected,
+                        onLongClick = { onToggleVideoSelection(video.id) }
                     )
                     if (index < videos.lastIndex) {
-                        ListItemDivider(modifier = Modifier.padding(start = 158.dp, end = 16.dp))
+                        ListItemDivider(modifier = Modifier.padding(start = 164.dp, end = 16.dp))
                     }
                 }
             }
@@ -99,16 +112,26 @@ fun VideosScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(videos, key = { it.id }) { video ->
+                    val isSelected = video.id in selectedVideoIds
                     VideoGridCard(
                         video = video,
-                        onClick = { onPlayVideo(video, videos) },
+                        onClick = {
+                            if (isSelectionMode) {
+                                onToggleVideoSelection(video.id)
+                            } else {
+                                onPlayVideo(video, videos)
+                            }
+                        },
                         isCurrentlyPlaying = (currentPlayingVideoId == video.id && isPlaying),
                         isLatestPlayed = (video.id == latestPlayedVideoId),
                         currentPosMs = currentPosMs,
                         onToggleFavorite = { onToggleFavorite(video) },
                         onAddToPlaylist = { onAddToPlaylist(video) },
                         onShowInfo = { onShowVideoInfo(video) },
-                        onDelete = { onDeleteVideo(video.id) }
+                        onDelete = { onDeleteVideo(video.id) },
+                        isSelectionMode = isSelectionMode,
+                        isSelected = isSelected,
+                        onLongClick = { onToggleVideoSelection(video.id) }
                     )
                 }
             }

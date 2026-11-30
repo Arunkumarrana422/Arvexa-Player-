@@ -47,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -69,10 +71,12 @@ import com.example.ui.components.AddVideosScreen
 import com.example.ui.components.ListItemDivider
 import com.example.ui.components.PlaylistCard
 import com.example.ui.components.VideoCard
+import com.example.ui.components.VideoSelectionHeader
 import com.example.ui.theme.NovaAccent
 import com.example.ui.theme.NovaPrimary
 import com.example.ui.theme.isNightMode
 import com.example.ui.theme.nightGlassBorder
+import com.example.ui.utils.shareVideos
 import kotlinx.coroutines.flow.Flow
 
 @Composable
@@ -159,10 +163,12 @@ fun PlaylistsScreen(
     onToggleFavorite: (Video) -> Unit,
     onAddToPlaylist: (Video) -> Unit,
     onShowVideoInfo: (Video) -> Unit,
+    onToggleFavoritesBatch: (List<Video>) -> Unit = {},
     onToggleBottomBarVisibility: ((Boolean) -> Unit)? = null,
     isMiniPlayerActive: Boolean = false,
     listState: LazyListState = rememberLazyListState()
 ) {
+    val context = LocalContext.current
     val currentSelectedPlaylist = remember(selectedPlaylist, playlists) {
         selectedPlaylist?.let { sp -> playlists.find { it.id == sp.id } ?: sp }
     }
@@ -171,6 +177,27 @@ fun PlaylistsScreen(
         val playlistVideos by playlistVideosFlow(currentSelectedPlaylist.id).collectAsState(initial = emptyList())
         var showDeleteConfirm by remember { mutableStateOf(false) }
         var showMultiSelectAdd by remember { mutableStateOf(false) }
+        var selectedVideoIds by remember(currentSelectedPlaylist.id) { mutableStateOf(setOf<String>()) }
+
+        LaunchedEffect(playlistVideos) {
+            if (selectedVideoIds.isNotEmpty()) {
+                val validIds = playlistVideos.map { it.id }.toSet()
+                selectedVideoIds = selectedVideoIds.intersect(validIds)
+            }
+        }
+
+        val selectedVideos = remember(playlistVideos, selectedVideoIds) {
+            playlistVideos.filter { it.id in selectedVideoIds }
+        }
+        val isSelectionMode = selectedVideos.isNotEmpty()
+
+        fun toggleSelection(videoId: String) {
+            selectedVideoIds = if (videoId in selectedVideoIds) {
+                selectedVideoIds - videoId
+            } else {
+                selectedVideoIds + videoId
+            }
+        }
 
         if (showDeleteConfirm) {
             DeletePlaylistConfirmDialog(
@@ -204,7 +231,11 @@ fun PlaylistsScreen(
         }
 
         BackHandler {
-            onSelectPlaylist(null)
+            if (isSelectionMode) {
+                selectedVideoIds = emptySet()
+            } else {
+                onSelectPlaylist(null)
+            }
         }
 
         Column(
@@ -213,39 +244,58 @@ fun PlaylistsScreen(
                 .testTag("playlist_detail_screen")
         ) {
             // Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = currentSelectedPlaylist.name,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "${playlistVideos.size} videos",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NovaAccent
-                    )
-                }
-                IconButton(onClick = { showMultiSelectAdd = true }) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Add Videos",
-                        tint = NovaAccent
-                    )
-                }
-                IconButton(onClick = {
-                    showDeleteConfirm = true
-                }) {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = "Delete Playlist",
-                        tint = Color(0xFFEF4444)
-                    )
+            if (isSelectionMode) {
+                VideoSelectionHeader(
+                    selectedCount = selectedVideos.size,
+                    allFavorites = selectedVideos.all { it.isFavorite },
+                    showInfoAction = (selectedVideos.size == 1),
+                    onClearSelection = { selectedVideoIds = emptySet() },
+                    onShare = { shareVideos(context, selectedVideos) },
+                    onToggleFavorite = { onToggleFavoritesBatch(selectedVideos) },
+                    onShowInfo = { selectedVideos.singleOrNull()?.let { onShowVideoInfo(it) } },
+                    onDelete = {
+                        selectedVideos.forEach { video ->
+                            onRemoveFromPlaylist(currentSelectedPlaylist.id, video.id)
+                        }
+                        selectedVideoIds = emptySet()
+                    },
+                    selectedTitles = selectedVideos.map { it.title }
+                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = currentSelectedPlaylist.name,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "${playlistVideos.size} videos",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NovaAccent
+                        )
+                    }
+                    IconButton(onClick = { showMultiSelectAdd = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add Videos",
+                            tint = NovaAccent
+                        )
+                    }
+                    IconButton(onClick = {
+                        showDeleteConfirm = true
+                    }) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "Delete Playlist",
+                            tint = Color(0xFFEF4444)
+                        )
+                    }
                 }
             }
 
@@ -301,19 +351,29 @@ fun PlaylistsScreen(
                     contentPadding = PaddingValues(top = 4.dp, bottom = if (isMiniPlayerActive) 86.dp else 24.dp)
                 ) {
                     itemsIndexed(playlistVideos, key = { _, video -> video.id }) { index, video ->
+                        val isSelected = video.id in selectedVideoIds
                         VideoCard(
                             video = video,
-                            onClick = { onPlayVideo(video, playlistVideos) },
+                            onClick = {
+                                if (isSelectionMode) {
+                                    toggleSelection(video.id)
+                                } else {
+                                    onPlayVideo(video, playlistVideos)
+                                }
+                            },
                             isCurrentlyPlaying = (currentPlayingVideoId == video.id && isPlaying),
                             isLatestPlayed = (video.id == latestPlayedVideoId),
                             currentPosMs = currentPosMs,
                             onToggleFavorite = { onToggleFavorite(video) },
                             onAddToPlaylist = { onAddToPlaylist(video) },
                             onShowInfo = { onShowVideoInfo(video) },
-                            onRemoveFromPlaylist = { onRemoveFromPlaylist(currentSelectedPlaylist.id, video.id) }
+                            onRemoveFromPlaylist = { onRemoveFromPlaylist(currentSelectedPlaylist.id, video.id) },
+                            isSelectionMode = isSelectionMode,
+                            isSelected = isSelected,
+                            onLongClick = { toggleSelection(video.id) }
                         )
                         if (index < playlistVideos.lastIndex) {
-                            ListItemDivider(modifier = Modifier.padding(start = 158.dp, end = 16.dp))
+                            ListItemDivider(modifier = Modifier.padding(start = 164.dp, end = 16.dp))
                         }
                     }
                 }

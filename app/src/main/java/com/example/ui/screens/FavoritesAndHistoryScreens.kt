@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,9 +27,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -37,8 +44,10 @@ import com.example.domain.model.Video
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.ListItemDivider
 import com.example.ui.components.VideoCard
+import com.example.ui.components.VideoSelectionHeader
 import com.example.ui.theme.NovaAccent
 import com.example.ui.theme.NovaPrimary
+import com.example.ui.utils.shareVideos
 
 @Composable
 fun FavoritesScreen(
@@ -48,17 +57,63 @@ fun FavoritesScreen(
     currentPosMs: Long = 0L,
     onPlayVideo: (Video, List<Video>) -> Unit,
     onToggleFavorite: (Video) -> Unit,
+    onToggleFavoritesBatch: (List<Video>) -> Unit = {},
     onAddToPlaylist: (Video) -> Unit,
     onShowVideoInfo: (Video) -> Unit,
     onClearAllFavorites: () -> Unit,
     isMiniPlayerActive: Boolean = false
 ) {
+    val context = LocalContext.current
+    var selectedVideoIds by remember { mutableStateOf(setOf<String>()) }
+
+    LaunchedEffect(favorites) {
+        if (selectedVideoIds.isNotEmpty()) {
+            val validIds = favorites.map { it.id }.toSet()
+            selectedVideoIds = selectedVideoIds.intersect(validIds)
+        }
+    }
+
+    val selectedVideos = remember(favorites, selectedVideoIds) {
+        favorites.filter { it.id in selectedVideoIds }
+    }
+    val isSelectionMode = selectedVideos.isNotEmpty()
+
+    fun toggleSelection(videoId: String) {
+        selectedVideoIds = if (videoId in selectedVideoIds) {
+            selectedVideoIds - videoId
+        } else {
+            selectedVideoIds + videoId
+        }
+    }
+
+    BackHandler(enabled = isSelectionMode) {
+        selectedVideoIds = emptySet()
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .testTag("favorites_screen")
     ) {
-        if (favorites.isNotEmpty()) {
+        if (isSelectionMode) {
+            VideoSelectionHeader(
+                selectedCount = selectedVideos.size,
+                allFavorites = selectedVideos.all { it.isFavorite },
+                showInfoAction = (selectedVideos.size == 1),
+                onClearSelection = { selectedVideoIds = emptySet() },
+                onShare = { shareVideos(context, selectedVideos) },
+                onToggleFavorite = {
+                    onToggleFavoritesBatch(selectedVideos)
+                    selectedVideoIds = emptySet()
+                },
+                onShowInfo = { selectedVideos.singleOrNull()?.let { onShowVideoInfo(it) } },
+                onDelete = {
+                    onToggleFavoritesBatch(selectedVideos)
+                    selectedVideoIds = emptySet()
+                },
+                selectedTitles = selectedVideos.map { it.title }
+            )
+        } else if (favorites.isNotEmpty()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -104,19 +159,29 @@ fun FavoritesScreen(
                 contentPadding = PaddingValues(top = 6.dp, bottom = if (isMiniPlayerActive) 86.dp else 24.dp)
             ) {
                 itemsIndexed(favorites, key = { _, video -> video.id }) { index, video ->
+                    val isSelected = video.id in selectedVideoIds
                     VideoCard(
                         video = video,
-                        onClick = { onPlayVideo(video, favorites) },
+                        onClick = {
+                            if (isSelectionMode) {
+                                toggleSelection(video.id)
+                            } else {
+                                onPlayVideo(video, favorites)
+                            }
+                        },
                         isCurrentlyPlaying = (currentPlayingVideoId == video.id && isPlaying),
                         isLatestPlayed = (video.id == latestPlayedVideoId),
                         currentPosMs = currentPosMs,
                         onToggleFavorite = { onToggleFavorite(video) },
                         onAddToPlaylist = { onAddToPlaylist(video) },
                         onShowInfo = { onShowVideoInfo(video) },
-                        onDelete = { onToggleFavorite(video) }
+                        onDelete = { onToggleFavorite(video) },
+                        isSelectionMode = isSelectionMode,
+                        isSelected = isSelected,
+                        onLongClick = { toggleSelection(video.id) }
                     )
                     if (index < favorites.lastIndex) {
-                        ListItemDivider(modifier = Modifier.padding(start = 158.dp, end = 16.dp))
+                        ListItemDivider(modifier = Modifier.padding(start = 164.dp, end = 16.dp))
                     }
                 }
             }
@@ -134,16 +199,59 @@ fun HistoryScreen(
     onRemoveFromHistory: (String) -> Unit,
     onClearAllHistory: (() -> Unit)? = null,
     onToggleFavorite: (Video) -> Unit,
+    onToggleFavoritesBatch: (List<Video>) -> Unit = {},
     onAddToPlaylist: (Video) -> Unit,
     onShowVideoInfo: (Video) -> Unit,
     isMiniPlayerActive: Boolean = false
 ) {
+    val context = LocalContext.current
+    var selectedVideoIds by remember { mutableStateOf(setOf<String>()) }
+
+    LaunchedEffect(history) {
+        if (selectedVideoIds.isNotEmpty()) {
+            val validIds = history.map { it.id }.toSet()
+            selectedVideoIds = selectedVideoIds.intersect(validIds)
+        }
+    }
+
+    val selectedVideos = remember(history, selectedVideoIds) {
+        history.filter { it.id in selectedVideoIds }
+    }
+    val isSelectionMode = selectedVideos.isNotEmpty()
+
+    fun toggleSelection(videoId: String) {
+        selectedVideoIds = if (videoId in selectedVideoIds) {
+            selectedVideoIds - videoId
+        } else {
+            selectedVideoIds + videoId
+        }
+    }
+
+    BackHandler(enabled = isSelectionMode) {
+        selectedVideoIds = emptySet()
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .testTag("history_screen")
     ) {
-        if (history.isNotEmpty()) {
+        if (isSelectionMode) {
+            VideoSelectionHeader(
+                selectedCount = selectedVideos.size,
+                allFavorites = selectedVideos.all { it.isFavorite },
+                showInfoAction = (selectedVideos.size == 1),
+                onClearSelection = { selectedVideoIds = emptySet() },
+                onShare = { shareVideos(context, selectedVideos) },
+                onToggleFavorite = { onToggleFavoritesBatch(selectedVideos) },
+                onShowInfo = { selectedVideos.singleOrNull()?.let { onShowVideoInfo(it) } },
+                onDelete = {
+                    selectedVideos.forEach { onRemoveFromHistory(it.id) }
+                    selectedVideoIds = emptySet()
+                },
+                selectedTitles = selectedVideos.map { it.title }
+            )
+        } else if (history.isNotEmpty()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -177,19 +285,29 @@ fun HistoryScreen(
                 contentPadding = PaddingValues(top = 6.dp, bottom = if (isMiniPlayerActive) 86.dp else 24.dp)
             ) {
                 itemsIndexed(history, key = { _, video -> video.id }) { index, video ->
+                    val isSelected = video.id in selectedVideoIds
                     VideoCard(
                         video = video,
-                        onClick = { onPlayVideo(video, history) },
+                        onClick = {
+                            if (isSelectionMode) {
+                                toggleSelection(video.id)
+                            } else {
+                                onPlayVideo(video, history)
+                            }
+                        },
                         isCurrentlyPlaying = (currentPlayingVideoId == video.id && isPlaying),
                         isLatestPlayed = (video.id == latestPlayedVideoId),
                         currentPosMs = currentPosMs,
                         onToggleFavorite = { onToggleFavorite(video) },
                         onAddToPlaylist = { onAddToPlaylist(video) },
                         onShowInfo = { onShowVideoInfo(video) },
-                        onDelete = { onRemoveFromHistory(video.id) }
+                        onDelete = { onRemoveFromHistory(video.id) },
+                        isSelectionMode = isSelectionMode,
+                        isSelected = isSelected,
+                        onLongClick = { toggleSelection(video.id) }
                     )
                     if (index < history.lastIndex) {
-                        ListItemDivider(modifier = Modifier.padding(start = 158.dp, end = 16.dp))
+                        ListItemDivider(modifier = Modifier.padding(start = 164.dp, end = 16.dp))
                     }
                 }
             }

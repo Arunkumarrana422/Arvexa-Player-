@@ -2,9 +2,12 @@ package com.example.ui.screens
 
 import android.content.ContentUris
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
@@ -45,6 +49,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Sort
@@ -74,6 +79,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,6 +104,7 @@ import com.example.ui.components.DeletePlaylistConfirmDialog
 import com.example.ui.components.AddSongsScreen
 import com.example.ui.components.ListItemDivider
 import com.example.ui.components.NowPlayingEqualizer
+import com.example.ui.components.VideoSelectionHeader
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -116,6 +123,7 @@ import com.example.ui.theme.isNightMode
 import com.example.ui.theme.nightGlassBorder
 import com.example.ui.theme.NovaPrimary
 import com.example.ui.theme.NovaSecondary
+import com.example.ui.utils.shareSongs
 import kotlinx.coroutines.launch
 
 fun getSongFallbackGradient(songId: String, songTitle: String): List<Color> {
@@ -158,9 +166,12 @@ fun MusicScreen(
     onAddSongsToPlaylist: ((Long, List<Song>) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     onToggleBottomBarVisibility: ((Boolean) -> Unit)? = null,
+    onToggleFavoritesBatch: (List<Song>) -> Unit = {},
+    onDeleteSongs: (List<Song>) -> Unit = {},
     modifier: Modifier = Modifier,
     isMiniPlayerActive: Boolean = false
 ) {
+    val context = LocalContext.current
     val tabs = listOf("Tracks", "Artists", "Albums", "Folders", "Playlists", "Favorites")
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val coroutineScope = rememberCoroutineScope()
@@ -171,14 +182,44 @@ fun MusicScreen(
     var currentSort by remember { mutableStateOf(MusicSort.TITLE_ASC) }
     var showSortMenu by remember { mutableStateOf(false) }
 
+    var selectedSongIds by remember { mutableStateOf(setOf<String>()) }
+    LaunchedEffect(songs) {
+        if (selectedSongIds.isNotEmpty()) {
+            val validIds = songs.map { it.id }.toSet()
+            selectedSongIds = selectedSongIds.intersect(validIds)
+        }
+    }
+    LaunchedEffect(selectedTab) {
+        selectedSongIds = emptySet()
+    }
+    val selectedSongs = remember(songs, selectedSongIds) {
+        songs.filter { it.id in selectedSongIds }
+    }
+    val isSelectionMode = selectedSongs.isNotEmpty()
+    val currentIsSelectionMode by rememberUpdatedState(isSelectionMode)
+
+    fun toggleSongSelection(songId: String) {
+        selectedSongIds = if (songId in selectedSongIds) {
+            selectedSongIds - songId
+        } else {
+            selectedSongIds + songId
+        }
+    }
+
     val density = LocalDensity.current
     var musicHeaderHeightPx by remember { mutableFloatStateOf(0f) }
     var musicHeaderOffsetPx by remember { mutableFloatStateOf(0f) }
 
+    LaunchedEffect(isSelectionMode) {
+        if (isSelectionMode) {
+            musicHeaderOffsetPx = 0f
+        }
+    }
+
     val musicHeaderNestedScrollConnection = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (musicHeaderHeightPx <= 0f) return Offset.Zero
+                if (currentIsSelectionMode || musicHeaderHeightPx <= 0f) return Offset.Zero
                 val delta = available.y
                 if (delta < 0f) { // Collapse header on scroll UP
                     val newOffset = (musicHeaderOffsetPx + delta).coerceIn(-musicHeaderHeightPx, 0f)
@@ -304,9 +345,8 @@ fun MusicScreen(
     val playlistsListState = rememberLazyListState()
     val favoritesListState = rememberLazyListState()
 
-    // Handle Sub-screen Detail Views with BackHandler for phone hardware back button
+    // Handle Sub-screen Detail Views (BackHandler handled inside each screen for selection mode)
     if (currentSelectedFolder != null) {
-        androidx.activity.compose.BackHandler { selectedFolder = null }
         FolderDetailScreen(
             folder = currentSelectedFolder,
             currentPlayingSongId = currentPlayingSongId,
@@ -315,6 +355,8 @@ fun MusicScreen(
             onToggleFavorite = onToggleFavorite,
             onDeleteSong = onDeleteSong,
             onAddToPlaylist = onAddToPlaylist,
+            onToggleFavoritesBatch = onToggleFavoritesBatch,
+            onDeleteSongs = onDeleteSongs,
             onBack = { selectedFolder = null },
             isMiniPlayerActive = isMiniPlayerActive
         )
@@ -322,7 +364,6 @@ fun MusicScreen(
     }
 
     if (currentSelectedAlbum != null) {
-        androidx.activity.compose.BackHandler { selectedAlbum = null }
         AlbumDetailScreen(
             album = currentSelectedAlbum,
             currentPlayingSongId = currentPlayingSongId,
@@ -331,6 +372,8 @@ fun MusicScreen(
             onToggleFavorite = onToggleFavorite,
             onDeleteSong = onDeleteSong,
             onAddToPlaylist = onAddToPlaylist,
+            onToggleFavoritesBatch = onToggleFavoritesBatch,
+            onDeleteSongs = onDeleteSongs,
             onBack = { selectedAlbum = null },
             isMiniPlayerActive = isMiniPlayerActive
         )
@@ -338,7 +381,6 @@ fun MusicScreen(
     }
 
     if (currentSelectedArtist != null) {
-        androidx.activity.compose.BackHandler { selectedArtist = null }
         ArtistDetailScreen(
             artist = currentSelectedArtist,
             currentPlayingSongId = currentPlayingSongId,
@@ -347,6 +389,8 @@ fun MusicScreen(
             onToggleFavorite = onToggleFavorite,
             onDeleteSong = onDeleteSong,
             onAddToPlaylist = onAddToPlaylist,
+            onToggleFavoritesBatch = onToggleFavoritesBatch,
+            onDeleteSongs = onDeleteSongs,
             onBack = { selectedArtist = null },
             isMiniPlayerActive = isMiniPlayerActive
         )
@@ -354,7 +398,6 @@ fun MusicScreen(
     }
 
     if (currentSelectedPlaylist != null) {
-        androidx.activity.compose.BackHandler { selectedPlaylist = null }
         PlaylistDetailScreen(
             playlist = currentSelectedPlaylist,
             allSongs = songs,
@@ -366,11 +409,16 @@ fun MusicScreen(
             onRemoveFromPlaylist = onRemoveFromPlaylist,
             onDeletePlaylist = onDeletePlaylist,
             onAddSongsToPlaylist = onAddSongsToPlaylist,
+            onToggleFavoritesBatch = onToggleFavoritesBatch,
             onBack = { selectedPlaylist = null },
             onToggleBottomBarVisibility = onToggleBottomBarVisibility,
             isMiniPlayerActive = isMiniPlayerActive
         )
         return
+    }
+
+    BackHandler(enabled = isSelectionMode) {
+        selectedSongIds = emptySet()
     }
 
     val visibleMusicHeaderHeightDp = if (musicHeaderHeightPx > 0f) {
@@ -419,81 +467,96 @@ fun MusicScreen(
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
                     }
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    if (isSearchActive) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text("Search songs, artists, albums...", fontSize = 13.sp) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = NovaAccent,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-                            ),
-                            trailingIcon = {
-                                IconButton(onClick = {
-                                    searchQuery = ""
-                                    isSearchActive = false
-                                }) {
-                                    Icon(Icons.Default.Clear, contentDescription = "Close search")
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "${filteredSongs.size} Songs",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { isSearchActive = true }) {
-                                Icon(Icons.Default.Search, contentDescription = "Search Music", tint = MaterialTheme.colorScheme.onSurface)
-                            }
-
-                            Box {
-                                IconButton(onClick = { showSortMenu = true }) {
-                                    Icon(Icons.Default.Sort, contentDescription = "Sort Music", tint = MaterialTheme.colorScheme.onSurface)
-                                }
-                                DropdownMenu(
-                                    expanded = showSortMenu,
-                                    onDismissRequest = { showSortMenu = false }
-                                ) {
-                                    MusicSort.values().forEach { sort ->
-                                        DropdownMenuItem(
-                                            text = { Text(sort.label) },
-                                            onClick = {
-                                                currentSort = sort
-                                                showSortMenu = false
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-
-                            Button(
-                                onClick = {
-                                    if (filteredSongs.isNotEmpty()) {
-                                        onPlaySong(filteredSongs.first(), filteredSongs.shuffled())
+                if (isSelectionMode) {
+                    VideoSelectionHeader(
+                        selectedCount = selectedSongs.size,
+                        allFavorites = selectedSongs.all { it.isFavorite },
+                        showInfoAction = false,
+                        onClearSelection = { selectedSongIds = emptySet() },
+                        onShare = { shareSongs(context, selectedSongs) },
+                        onToggleFavorite = { onToggleFavoritesBatch(selectedSongs) },
+                        onShowInfo = {},
+                        onDelete = { onDeleteSongs(selectedSongs) },
+                        itemLabel = "song",
+                        selectedTitles = selectedSongs.map { it.title }
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        if (isSearchActive) {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                placeholder = { Text("Search songs, artists, albums...", fontSize = 13.sp) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = NovaAccent,
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                                ),
+                                trailingIcon = {
+                                    IconButton(onClick = {
+                                        searchQuery = ""
+                                        isSearchActive = false
+                                    }) {
+                                        Icon(Icons.Default.Clear, contentDescription = "Close search")
                                     }
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = NovaAccent, contentColor = Color.White),
-                                shape = androidx.compose.foundation.shape.CircleShape,
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
-                            ) {
-                                Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Shuffle", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "${filteredSongs.size} Songs",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { isSearchActive = true }) {
+                                    Icon(Icons.Default.Search, contentDescription = "Search Music", tint = MaterialTheme.colorScheme.onSurface)
+                                }
+
+                                Box {
+                                    IconButton(onClick = { showSortMenu = true }) {
+                                        Icon(Icons.Default.Sort, contentDescription = "Sort Music", tint = MaterialTheme.colorScheme.onSurface)
+                                    }
+                                    DropdownMenu(
+                                        expanded = showSortMenu,
+                                        onDismissRequest = { showSortMenu = false }
+                                    ) {
+                                        MusicSort.values().forEach { sort ->
+                                            DropdownMenuItem(
+                                                text = { Text(sort.label) },
+                                                onClick = {
+                                                    currentSort = sort
+                                                    showSortMenu = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Button(
+                                    onClick = {
+                                        if (filteredSongs.isNotEmpty()) {
+                                            onPlaySong(filteredSongs.first(), filteredSongs.shuffled())
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = NovaAccent, contentColor = Color.White),
+                                    shape = androidx.compose.foundation.shape.CircleShape,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+                                ) {
+                                    Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Shuffle", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                     }
@@ -554,13 +617,23 @@ fun MusicScreen(
                             contentPadding = PaddingValues(top = 6.dp, bottom = if (isMiniPlayerActive) 86.dp else 24.dp)
                         ) {
                             itemsIndexed(filteredSongs, key = { _, song -> song.id }) { index, song ->
+                                val isSelected = song.id in selectedSongIds
                                 SongItemCard(
                                     song = song,
                                     isCurrentlyPlaying = (currentPlayingSongId == song.id && isPlaying),
-                                    onClick = { onPlaySong(song, filteredSongs) },
+                                    onClick = {
+                                        if (isSelectionMode) {
+                                            toggleSongSelection(song.id)
+                                        } else {
+                                            onPlaySong(song, filteredSongs)
+                                        }
+                                    },
                                     onToggleFavorite = { onToggleFavorite(song) },
                                     onAddToPlaylist = { onAddToPlaylist(song) },
-                                    onDeleteSong = { onDeleteSong(song) }
+                                    onDeleteSong = { onDeleteSong(song) },
+                                    isSelectionMode = isSelectionMode,
+                                    isSelected = isSelected,
+                                    onLongClick = { toggleSongSelection(song.id) }
                                 )
                                 if (index < filteredSongs.lastIndex) {
                                     ListItemDivider(modifier = Modifier.padding(start = 74.dp, end = 16.dp))
@@ -852,13 +925,23 @@ fun MusicScreen(
                             contentPadding = PaddingValues(top = 6.dp, bottom = if (isMiniPlayerActive) 86.dp else 24.dp)
                         ) {
                             itemsIndexed(favoriteSongs, key = { _, song -> song.id }) { index, song ->
+                                val isSelected = song.id in selectedSongIds
                                 SongItemCard(
                                     song = song,
                                     isCurrentlyPlaying = (currentPlayingSongId == song.id && isPlaying),
-                                    onClick = { onPlaySong(song, favoriteSongs) },
+                                    onClick = {
+                                        if (isSelectionMode) {
+                                            toggleSongSelection(song.id)
+                                        } else {
+                                            onPlaySong(song, favoriteSongs)
+                                        }
+                                    },
                                     onToggleFavorite = { onToggleFavorite(song) },
                                     onAddToPlaylist = { onAddToPlaylist(song) },
-                                    onDeleteSong = { onDeleteSong(song) }
+                                    onDeleteSong = { onDeleteSong(song) },
+                                    isSelectionMode = isSelectionMode,
+                                    isSelected = isSelected,
+                                    onLongClick = { toggleSongSelection(song.id) }
                                 )
                                 if (index < favoriteSongs.lastIndex) {
                                     ListItemDivider(modifier = Modifier.padding(start = 74.dp, end = 16.dp))
@@ -883,44 +966,90 @@ fun FolderDetailScreen(
     onToggleFavorite: (Song) -> Unit,
     onDeleteSong: (Song) -> Unit,
     onAddToPlaylist: (Song) -> Unit,
+    onToggleFavoritesBatch: (List<Song>) -> Unit = {},
+    onDeleteSongs: (List<Song>) -> Unit = {},
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+    var selectedSongIds by remember(folder.name) { mutableStateOf(setOf<String>()) }
+    LaunchedEffect(folder.songs) {
+        if (selectedSongIds.isNotEmpty()) {
+            val validIds = folder.songs.map { it.id }.toSet()
+            selectedSongIds = selectedSongIds.intersect(validIds)
+        }
+    }
+    val selectedSongs = remember(folder.songs, selectedSongIds) {
+        folder.songs.filter { it.id in selectedSongIds }
+    }
+    val isSelectionMode = selectedSongs.isNotEmpty()
+
+    fun toggleSongSelection(songId: String) {
+        selectedSongIds = if (songId in selectedSongIds) {
+            selectedSongIds - songId
+        } else {
+            selectedSongIds + songId
+        }
+    }
+
+    BackHandler {
+        if (isSelectionMode) {
+            selectedSongIds = emptySet()
+        } else {
+            onBack()
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = folder.name,
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${folder.songCount} songs • ${folder.totalDurationFormatted}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Button(
-                onClick = {
-                    if (folder.songs.isNotEmpty()) {
-                        onPlaySong(folder.songs.first(), folder.songs)
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = NovaAccent, contentColor = Color.White),
-                shape = androidx.compose.foundation.shape.CircleShape,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+        if (isSelectionMode) {
+            VideoSelectionHeader(
+                selectedCount = selectedSongs.size,
+                allFavorites = selectedSongs.all { it.isFavorite },
+                showInfoAction = false,
+                onClearSelection = { selectedSongIds = emptySet() },
+                onShare = { shareSongs(context, selectedSongs) },
+                onToggleFavorite = { onToggleFavoritesBatch(selectedSongs) },
+                onShowInfo = {},
+                onDelete = { onDeleteSongs(selectedSongs) },
+                itemLabel = "song",
+                selectedTitles = selectedSongs.map { it.title }
+            )
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Play All", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = folder.name,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${folder.songCount} songs • ${folder.totalDurationFormatted}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Button(
+                    onClick = {
+                        if (folder.songs.isNotEmpty()) {
+                            onPlaySong(folder.songs.first(), folder.songs)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = NovaAccent, contentColor = Color.White),
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Play All", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
 
@@ -931,13 +1060,23 @@ fun FolderDetailScreen(
             contentPadding = PaddingValues(top = 4.dp, bottom = if (isMiniPlayerActive) 86.dp else 24.dp)
         ) {
             itemsIndexed(folder.songs, key = { _, song -> song.id }) { index, song ->
+                val isSelected = song.id in selectedSongIds
                 SongItemCard(
                     song = song,
                     isCurrentlyPlaying = (currentPlayingSongId == song.id && isPlaying),
-                    onClick = { onPlaySong(song, folder.songs) },
+                    onClick = {
+                        if (isSelectionMode) {
+                            toggleSongSelection(song.id)
+                        } else {
+                            onPlaySong(song, folder.songs)
+                        }
+                    },
                     onToggleFavorite = { onToggleFavorite(song) },
                     onAddToPlaylist = { onAddToPlaylist(song) },
-                    onDeleteSong = { onDeleteSong(song) }
+                    onDeleteSong = { onDeleteSong(song) },
+                    isSelectionMode = isSelectionMode,
+                    isSelected = isSelected,
+                    onLongClick = { toggleSongSelection(song.id) }
                 )
                 if (index < folder.songs.lastIndex) {
                     ListItemDivider(modifier = Modifier.padding(start = 74.dp, end = 16.dp))
@@ -957,44 +1096,90 @@ fun AlbumDetailScreen(
     onToggleFavorite: (Song) -> Unit,
     onDeleteSong: (Song) -> Unit,
     onAddToPlaylist: (Song) -> Unit,
+    onToggleFavoritesBatch: (List<Song>) -> Unit = {},
+    onDeleteSongs: (List<Song>) -> Unit = {},
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+    var selectedSongIds by remember(album.name) { mutableStateOf(setOf<String>()) }
+    LaunchedEffect(album.songs) {
+        if (selectedSongIds.isNotEmpty()) {
+            val validIds = album.songs.map { it.id }.toSet()
+            selectedSongIds = selectedSongIds.intersect(validIds)
+        }
+    }
+    val selectedSongs = remember(album.songs, selectedSongIds) {
+        album.songs.filter { it.id in selectedSongIds }
+    }
+    val isSelectionMode = selectedSongs.isNotEmpty()
+
+    fun toggleSongSelection(songId: String) {
+        selectedSongIds = if (songId in selectedSongIds) {
+            selectedSongIds - songId
+        } else {
+            selectedSongIds + songId
+        }
+    }
+
+    BackHandler {
+        if (isSelectionMode) {
+            selectedSongIds = emptySet()
+        } else {
+            onBack()
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = album.name,
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${album.artist} • ${album.songCount} tracks",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Button(
-                onClick = {
-                    if (album.songs.isNotEmpty()) {
-                        onPlaySong(album.songs.first(), album.songs)
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = NovaAccent, contentColor = Color.White),
-                shape = androidx.compose.foundation.shape.CircleShape,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+        if (isSelectionMode) {
+            VideoSelectionHeader(
+                selectedCount = selectedSongs.size,
+                allFavorites = selectedSongs.all { it.isFavorite },
+                showInfoAction = false,
+                onClearSelection = { selectedSongIds = emptySet() },
+                onShare = { shareSongs(context, selectedSongs) },
+                onToggleFavorite = { onToggleFavoritesBatch(selectedSongs) },
+                onShowInfo = {},
+                onDelete = { onDeleteSongs(selectedSongs) },
+                itemLabel = "song",
+                selectedTitles = selectedSongs.map { it.title }
+            )
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Play All", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = album.name,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${album.artist} • ${album.songCount} tracks",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Button(
+                    onClick = {
+                        if (album.songs.isNotEmpty()) {
+                            onPlaySong(album.songs.first(), album.songs)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = NovaAccent, contentColor = Color.White),
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Play All", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
 
@@ -1005,13 +1190,23 @@ fun AlbumDetailScreen(
             contentPadding = PaddingValues(top = 4.dp, bottom = if (isMiniPlayerActive) 86.dp else 24.dp)
         ) {
             itemsIndexed(album.songs, key = { _, song -> song.id }) { index, song ->
+                val isSelected = song.id in selectedSongIds
                 SongItemCard(
                     song = song,
                     isCurrentlyPlaying = (currentPlayingSongId == song.id && isPlaying),
-                    onClick = { onPlaySong(song, album.songs) },
+                    onClick = {
+                        if (isSelectionMode) {
+                            toggleSongSelection(song.id)
+                        } else {
+                            onPlaySong(song, album.songs)
+                        }
+                    },
                     onToggleFavorite = { onToggleFavorite(song) },
                     onAddToPlaylist = { onAddToPlaylist(song) },
-                    onDeleteSong = { onDeleteSong(song) }
+                    onDeleteSong = { onDeleteSong(song) },
+                    isSelectionMode = isSelectionMode,
+                    isSelected = isSelected,
+                    onLongClick = { toggleSongSelection(song.id) }
                 )
                 if (index < album.songs.lastIndex) {
                     ListItemDivider(modifier = Modifier.padding(start = 74.dp, end = 16.dp))
@@ -1031,44 +1226,90 @@ fun ArtistDetailScreen(
     onToggleFavorite: (Song) -> Unit,
     onDeleteSong: (Song) -> Unit,
     onAddToPlaylist: (Song) -> Unit,
+    onToggleFavoritesBatch: (List<Song>) -> Unit = {},
+    onDeleteSongs: (List<Song>) -> Unit = {},
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+    var selectedSongIds by remember(artist.name) { mutableStateOf(setOf<String>()) }
+    LaunchedEffect(artist.songs) {
+        if (selectedSongIds.isNotEmpty()) {
+            val validIds = artist.songs.map { it.id }.toSet()
+            selectedSongIds = selectedSongIds.intersect(validIds)
+        }
+    }
+    val selectedSongs = remember(artist.songs, selectedSongIds) {
+        artist.songs.filter { it.id in selectedSongIds }
+    }
+    val isSelectionMode = selectedSongs.isNotEmpty()
+
+    fun toggleSongSelection(songId: String) {
+        selectedSongIds = if (songId in selectedSongIds) {
+            selectedSongIds - songId
+        } else {
+            selectedSongIds + songId
+        }
+    }
+
+    BackHandler {
+        if (isSelectionMode) {
+            selectedSongIds = emptySet()
+        } else {
+            onBack()
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = artist.name,
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${artist.songCount} songs • ${artist.albumCount} albums",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Button(
-                onClick = {
-                    if (artist.songs.isNotEmpty()) {
-                        onPlaySong(artist.songs.first(), artist.songs)
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = NovaAccent, contentColor = Color.White),
-                shape = androidx.compose.foundation.shape.CircleShape,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+        if (isSelectionMode) {
+            VideoSelectionHeader(
+                selectedCount = selectedSongs.size,
+                allFavorites = selectedSongs.all { it.isFavorite },
+                showInfoAction = false,
+                onClearSelection = { selectedSongIds = emptySet() },
+                onShare = { shareSongs(context, selectedSongs) },
+                onToggleFavorite = { onToggleFavoritesBatch(selectedSongs) },
+                onShowInfo = {},
+                onDelete = { onDeleteSongs(selectedSongs) },
+                itemLabel = "song",
+                selectedTitles = selectedSongs.map { it.title }
+            )
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Play All", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = artist.name,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${artist.songCount} songs • ${artist.albumCount} albums",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Button(
+                    onClick = {
+                        if (artist.songs.isNotEmpty()) {
+                            onPlaySong(artist.songs.first(), artist.songs)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = NovaAccent, contentColor = Color.White),
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Play All", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
 
@@ -1079,13 +1320,23 @@ fun ArtistDetailScreen(
             contentPadding = PaddingValues(top = 4.dp, bottom = if (isMiniPlayerActive) 86.dp else 24.dp)
         ) {
             itemsIndexed(artist.songs, key = { _, song -> song.id }) { index, song ->
+                val isSelected = song.id in selectedSongIds
                 SongItemCard(
                     song = song,
                     isCurrentlyPlaying = (currentPlayingSongId == song.id && isPlaying),
-                    onClick = { onPlaySong(song, artist.songs) },
+                    onClick = {
+                        if (isSelectionMode) {
+                            toggleSongSelection(song.id)
+                        } else {
+                            onPlaySong(song, artist.songs)
+                        }
+                    },
                     onToggleFavorite = { onToggleFavorite(song) },
                     onAddToPlaylist = { onAddToPlaylist(song) },
-                    onDeleteSong = { onDeleteSong(song) }
+                    onDeleteSong = { onDeleteSong(song) },
+                    isSelectionMode = isSelectionMode,
+                    isSelected = isSelected,
+                    onLongClick = { toggleSongSelection(song.id) }
                 )
                 if (index < artist.songs.lastIndex) {
                     ListItemDivider(modifier = Modifier.padding(start = 74.dp, end = 16.dp))
@@ -1108,11 +1359,32 @@ fun PlaylistDetailScreen(
     onRemoveFromPlaylist: ((Long, String) -> Unit)?,
     onDeletePlaylist: ((Long) -> Unit)?,
     onAddSongsToPlaylist: ((Long, List<Song>) -> Unit)? = null,
+    onToggleFavoritesBatch: (List<Song>) -> Unit = {},
     onBack: () -> Unit,
     onToggleBottomBarVisibility: ((Boolean) -> Unit)? = null
 ) {
+    val context = LocalContext.current
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showMultiSelectAdd by remember { mutableStateOf(false) }
+    var selectedSongIds by remember(playlist.id) { mutableStateOf(setOf<String>()) }
+    LaunchedEffect(playlist.songs) {
+        if (selectedSongIds.isNotEmpty()) {
+            val validIds = playlist.songs.map { it.id }.toSet()
+            selectedSongIds = selectedSongIds.intersect(validIds)
+        }
+    }
+    val selectedSongs = remember(playlist.songs, selectedSongIds) {
+        playlist.songs.filter { it.id in selectedSongIds }
+    }
+    val isSelectionMode = selectedSongs.isNotEmpty()
+
+    fun toggleSongSelection(songId: String) {
+        selectedSongIds = if (songId in selectedSongIds) {
+            selectedSongIds - songId
+        } else {
+            selectedSongIds + songId
+        }
+    }
 
     if (showDeleteConfirm) {
         DeletePlaylistConfirmDialog(
@@ -1145,81 +1417,109 @@ fun PlaylistDetailScreen(
         return
     }
 
+    BackHandler {
+        if (isSelectionMode) {
+            selectedSongIds = emptySet()
+        } else {
+            onBack()
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = playlist.name,
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${playlist.songs.size} tracks",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            IconButton(onClick = { showMultiSelectAdd = true }) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = "Add Songs",
-                    tint = NovaAccent
-                )
-            }
-            IconButton(
-                onClick = {
-                    showDeleteConfirm = true
-                }
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = "Delete Playlist",
-                    tint = Color(0xFFEF4444)
-                )
-            }
-        }
-
-        if (playlist.songs.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(6.dp))
+        if (isSelectionMode) {
+            VideoSelectionHeader(
+                selectedCount = selectedSongs.size,
+                allFavorites = selectedSongs.all { it.isFavorite },
+                showInfoAction = false,
+                onClearSelection = { selectedSongIds = emptySet() },
+                onShare = { shareSongs(context, selectedSongs) },
+                onToggleFavorite = { onToggleFavoritesBatch(selectedSongs) },
+                onShowInfo = {},
+                onDelete = {
+                    selectedSongs.forEach { song ->
+                        onRemoveFromPlaylist?.invoke(playlist.id, song.id)
+                    }
+                    selectedSongIds = emptySet()
+                },
+                itemLabel = "song",
+                selectedTitles = selectedSongs.map { it.title }
+            )
+        } else {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Button(
-                    onClick = { onPlaySong(playlist.songs.first(), playlist.songs) },
-                    colors = ButtonDefaults.buttonColors(containerColor = NovaAccent, contentColor = Color.White),
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Play All")
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = playlist.name,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${playlist.songs.size} tracks",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-
-                OutlinedButton(
+                IconButton(onClick = { showMultiSelectAdd = true }) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Add Songs",
+                        tint = NovaAccent
+                    )
+                }
+                IconButton(
                     onClick = {
-                        val shuffledSongs = playlist.songs.shuffled()
-                        if (shuffledSongs.isNotEmpty()) {
-                            onPlaySong(shuffledSongs.first(), shuffledSongs)
-                        }
-                    },
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f)
+                        showDeleteConfirm = true
+                    }
                 ) {
-                    Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Shuffle")
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "Delete Playlist",
+                        tint = Color(0xFFEF4444)
+                    )
+                }
+            }
+
+            if (playlist.songs.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = { onPlaySong(playlist.songs.first(), playlist.songs) },
+                        colors = ButtonDefaults.buttonColors(containerColor = NovaAccent, contentColor = Color.White),
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Play All")
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            val shuffledSongs = playlist.songs.shuffled()
+                            if (shuffledSongs.isNotEmpty()) {
+                                onPlaySong(shuffledSongs.first(), shuffledSongs)
+                            }
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Shuffle")
+                    }
                 }
             }
         }
@@ -1238,13 +1538,23 @@ fun PlaylistDetailScreen(
                 contentPadding = PaddingValues(top = 4.dp, bottom = if (isMiniPlayerActive) 86.dp else 24.dp)
             ) {
                 itemsIndexed(playlist.songs, key = { _, song -> song.id }) { index, song ->
+                    val isSelected = song.id in selectedSongIds
                     SongItemCard(
                         song = song,
                         isCurrentlyPlaying = (currentPlayingSongId == song.id && isPlaying),
-                        onClick = { onPlaySong(song, playlist.songs) },
+                        onClick = {
+                            if (isSelectionMode) {
+                                toggleSongSelection(song.id)
+                            } else {
+                                onPlaySong(song, playlist.songs)
+                            }
+                        },
                         onToggleFavorite = { onToggleFavorite(song) },
                         onAddToPlaylist = { onAddToPlaylist(song) },
-                        onRemoveFromPlaylist = { onRemoveFromPlaylist?.invoke(playlist.id, song.id) }
+                        onRemoveFromPlaylist = { onRemoveFromPlaylist?.invoke(playlist.id, song.id) },
+                        isSelectionMode = isSelectionMode,
+                        isSelected = isSelected,
+                        onLongClick = { toggleSongSelection(song.id) }
                     )
                     if (index < playlist.songs.lastIndex) {
                         ListItemDivider(modifier = Modifier.padding(start = 74.dp, end = 16.dp))
@@ -1255,6 +1565,7 @@ fun PlaylistDetailScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SongItemCard(
     song: Song,
@@ -1264,19 +1575,27 @@ fun SongItemCard(
     onAddToPlaylist: () -> Unit,
     onRemoveFromPlaylist: (() -> Unit)? = null,
     onDeleteSong: (() -> Unit)? = null,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val isDark = isNightMode()
-    var menuExpanded by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .background(
-                if (isCurrentlyPlaying) NovaAccent.copy(alpha = 0.06f) else Color.Transparent
+                when {
+                    isSelected -> NovaAccent.copy(alpha = 0.14f)
+                    isCurrentlyPlaying -> NovaAccent.copy(alpha = 0.06f)
+                    else -> Color.Transparent
+                }
             )
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .testTag("song_item_${song.id}")
     ) {
         Row(
@@ -1341,7 +1660,7 @@ fun SongItemCard(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp
                     ),
-                    color = if (isCurrentlyPlaying) NovaAccent else MaterialTheme.colorScheme.onSurface,
+                    color = if (isSelected || isCurrentlyPlaying) NovaAccent else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1364,99 +1683,14 @@ fun SongItemCard(
                 }
             }
 
-            // Favorite Button
-            IconButton(
-                onClick = onToggleFavorite,
-                modifier = Modifier.size(36.dp)
-            ) {
+            if (isSelectionMode) {
+                Spacer(modifier = Modifier.width(10.dp))
                 Icon(
-                    imageVector = if (song.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    contentDescription = "Favorite",
-                    tint = if (song.isFavorite) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
+                    imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                    contentDescription = if (isSelected) "Selected" else "Not selected",
+                    tint = if (isSelected) NovaAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.size(22.dp)
                 )
-            }
-
-            // More Menu
-            Box {
-                IconButton(
-                    onClick = { menuExpanded = true },
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = "Song options",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Play Song") },
-                        leadingIcon = { Icon(Icons.Default.PlayArrow, null, tint = NovaAccent) },
-                        onClick = {
-                            menuExpanded = false
-                            onClick()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Share Song") },
-                        leadingIcon = { Icon(Icons.Default.Share, null, tint = NovaAccent) },
-                        onClick = {
-                            menuExpanded = false
-                            val pathOrUri = if (song.dataPath.isNotEmpty()) song.dataPath else song.uri
-                            com.example.ui.utils.shareFile(context, pathOrUri, "audio/*")
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(if (song.isFavorite) "Remove Favorite" else "Add to Favorite") },
-                        leadingIcon = {
-                            Icon(
-                                if (song.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                null,
-                                tint = if (song.isFavorite) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurface
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onToggleFavorite()
-                        }
-                    )
-                    if (onRemoveFromPlaylist == null) {
-                        DropdownMenuItem(
-                            text = { Text("Add to Playlist") },
-                            leadingIcon = { Icon(Icons.Default.PlaylistAdd, null) },
-                            onClick = {
-                                menuExpanded = false
-                                onAddToPlaylist()
-                            }
-                        )
-                    }
-                    if (onRemoveFromPlaylist != null) {
-                        DropdownMenuItem(
-                            text = { Text("Remove from Playlist") },
-                            leadingIcon = { Icon(Icons.Default.Delete, null, tint = Color(0xFFEF4444)) },
-                            onClick = {
-                                menuExpanded = false
-                                onRemoveFromPlaylist()
-                            }
-                        )
-                    }
-                    if (onRemoveFromPlaylist == null && onDeleteSong != null) {
-                        DropdownMenuItem(
-                            text = { Text("Delete Song") },
-                            leadingIcon = { Icon(Icons.Default.Delete, null, tint = Color(0xFFEF4444)) },
-                            onClick = {
-                                menuExpanded = false
-                                onDeleteSong()
-                            }
-                        )
-                    }
-                }
             }
         }
     }

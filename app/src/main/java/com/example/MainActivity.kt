@@ -104,6 +104,8 @@ import com.example.domain.model.AppThemeColor
 import com.example.domain.model.Playlist
 import com.example.domain.model.Song
 import com.example.domain.model.ThemePreference
+import com.example.ui.components.DeleteMultipleSongsDialog
+import com.example.ui.components.DeleteMultipleVideosDialog
 import com.example.ui.components.DeleteSongDialog
 import com.example.ui.components.DeleteVideoDialog
 
@@ -111,7 +113,6 @@ import com.example.domain.model.Video
 import com.example.ui.components.AddToPlaylistDialog
 import com.example.ui.components.AddSongToPlaylistDialog
 import com.example.ui.components.CreatePlaylistDialog
-import com.example.ui.components.DeleteVideoDialog
 import com.example.ui.components.EqualizerBottomSheet
 import com.example.ui.components.FloatingBottomNavigationBar
 import com.example.ui.components.FullMusicPlayerBottomSheet
@@ -125,6 +126,7 @@ import com.example.ui.components.VideoInfoBottomSheet
 import com.example.ui.navigation.BottomNavItems
 import com.example.ui.utils.AppUpdateManager
 import com.example.ui.utils.UpdateState
+import com.example.ui.utils.shareVideos
 import com.example.ui.navigation.Screen
 import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.FavoritesScreen
@@ -494,8 +496,10 @@ fun NovaPlayerApp(
     var videoToAddToPlaylist by remember { mutableStateOf<Video?>(null) }
         var songToAddToPlaylist by remember { mutableStateOf<Song?>(null) }
     var songToDelete by remember { mutableStateOf<Song?>(null) }
+    var songsToDelete by remember { mutableStateOf<List<Song>>(emptyList()) }
     var infoVideo by remember { mutableStateOf<Video?>(null) }
     var videoToDelete by remember { mutableStateOf<Video?>(null) }
+    var videosToDelete by remember { mutableStateOf<List<Video>>(emptyList()) }
     var showEqualizerSheet by remember { mutableStateOf(false) }
 
     // Double back to exit state
@@ -537,8 +541,31 @@ fun NovaPlayerApp(
     val showBottomBar = isAtMainRoot
     val showTopBar = isAtMainRoot
 
-    // Double back press to exit
-    BackHandler(enabled = isAtMainRoot) {
+    var selectedMainTabVideoIds by remember { mutableStateOf(setOf<String>()) }
+    LaunchedEffect(allVideos) {
+        if (selectedMainTabVideoIds.isNotEmpty()) {
+            val validIds = allVideos.map { it.id }.toSet()
+            selectedMainTabVideoIds = selectedMainTabVideoIds.intersect(validIds)
+        }
+    }
+    LaunchedEffect(pagerState.currentPage, selectedFolder, selectedPlaylist, currentRoute) {
+        selectedMainTabVideoIds = emptySet()
+    }
+    val selectedMainTabVideos = remember(allVideos, selectedMainTabVideoIds) {
+        allVideos.filter { it.id in selectedMainTabVideoIds }
+    }
+    val isMainTabSelectionMode = selectedMainTabVideos.isNotEmpty() && isAtMainRoot
+
+    fun toggleMainTabVideoSelection(videoId: String) {
+        selectedMainTabVideoIds = if (videoId in selectedMainTabVideoIds) {
+            selectedMainTabVideoIds - videoId
+        } else {
+            selectedMainTabVideoIds + videoId
+        }
+    }
+
+    // Double back press to exit (only when not in selection mode)
+    BackHandler(enabled = isAtMainRoot && !isMainTabSelectionMode) {
         val currentTime = System.currentTimeMillis()
         if (currentTime - lastBackPressTime < 2000L) {
             (context as? Activity)?.finish()
@@ -546,6 +573,10 @@ fun NovaPlayerApp(
             lastBackPressTime = currentTime
             viewModel.showToast("Press back again to exit")
         }
+    }
+
+    BackHandler(enabled = isMainTabSelectionMode) {
+        selectedMainTabVideoIds = emptySet()
     }
 
     fun requestDeleteVideo(videoId: String) {
@@ -560,14 +591,37 @@ fun NovaPlayerApp(
         }
     }
 
+    fun requestDeleteVideos(videos: List<Video>) {
+        if (videos.size == 1) {
+            videoToDelete = videos.first()
+        } else if (videos.size > 1) {
+            videosToDelete = videos
+        }
+    }
+
+    fun requestDeleteSongs(songs: List<Song>) {
+        if (songs.size == 1) {
+            songToDelete = songs.first()
+        } else if (songs.size > 1) {
+            songsToDelete = songs
+        }
+    }
+
     val density = LocalDensity.current
     var headerHeightPx by remember { mutableFloatStateOf(0f) }
     var headerOffsetPx by remember { mutableFloatStateOf(0f) }
+    val currentSelectionMode by androidx.compose.runtime.rememberUpdatedState(isMainTabSelectionMode)
+
+    LaunchedEffect(isMainTabSelectionMode) {
+        if (isMainTabSelectionMode) {
+            headerOffsetPx = 0f
+        }
+    }
 
     val headerNestedScrollConnection = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (headerHeightPx <= 0f) return Offset.Zero
+                if (currentSelectionMode || headerHeightPx <= 0f) return Offset.Zero
                 val delta = available.y
                 if (delta < 0f) { // Collapse header on scroll UP
                     val newOffset = (headerOffsetPx + delta).coerceIn(-headerHeightPx, 0f)
@@ -698,7 +752,17 @@ fun NovaPlayerApp(
                                 },
                                 onUpdateClick = { updateManager.openUpdateScreen() },
                                 onSearchClick = { navController.navigate(Screen.Search.route) },
-                                onSettingsClick = { navController.navigate(Screen.Settings.route) }
+                                onSettingsClick = { navController.navigate(Screen.Settings.route) },
+                                isSelectionMode = isMainTabSelectionMode,
+                                selectedCount = selectedMainTabVideos.size,
+                                allSelectedFavorites = selectedMainTabVideos.all { it.isFavorite },
+                                showSelectionInfoAction = (selectedMainTabVideos.size == 1),
+                                onClearSelection = { selectedMainTabVideoIds = emptySet() },
+                                onSelectionShare = { shareVideos(context, selectedMainTabVideos) },
+                                onSelectionFavorite = { viewModel.toggleFavoritesBatch(selectedMainTabVideos) },
+                                onSelectionInfo = { selectedMainTabVideos.singleOrNull()?.let { infoVideo = it } },
+                                onSelectionDelete = { requestDeleteVideos(selectedMainTabVideos) },
+                                selectedTitles = selectedMainTabVideos.map { it.title }
                             )
                         }
                     }
@@ -794,7 +858,9 @@ composable(Screen.Onboarding.route) {
                                 onShowVideoInfo = { infoVideo = it },
                                 onDeleteVideo = { requestDeleteVideo(it) },
                                 onShowEqualizer = { showEqualizerSheet = true },
-                                isMiniPlayerActive = isMiniPlayerActive
+                                isMiniPlayerActive = isMiniPlayerActive,
+                                selectedVideoIds = selectedMainTabVideoIds,
+                                onToggleVideoSelection = { toggleMainTabVideoSelection(it) }
                             )
 
                             1 -> VideosScreen(
@@ -818,7 +884,9 @@ composable(Screen.Onboarding.route) {
                                 onDeleteVideo = { requestDeleteVideo(it) },
                                 isMiniPlayerActive = isMiniPlayerActive,
                                 listState = videosListState,
-                                gridState = videosGridState
+                                gridState = videosGridState,
+                                selectedVideoIds = selectedMainTabVideoIds,
+                                onToggleVideoSelection = { toggleMainTabVideoSelection(it) }
                             )
 
                             2 -> FoldersScreen(
@@ -843,6 +911,8 @@ composable(Screen.Onboarding.route) {
                                 onAddToPlaylist = { videoToAddToPlaylist = it },
                                 onShowVideoInfo = { infoVideo = it },
                                 onDeleteVideo = { requestDeleteVideo(it) },
+                                onToggleFavoritesBatch = { viewModel.toggleFavoritesBatch(it) },
+                                onDeleteVideos = { requestDeleteVideos(it) },
                                 isMiniPlayerActive = isMiniPlayerActive,
                                 overviewListState = foldersListState,
                                 overviewGridState = foldersGridState
@@ -871,6 +941,7 @@ composable(Screen.Onboarding.route) {
                                 onToggleFavorite = { viewModel.toggleFavorite(it) },
                                 onAddToPlaylist = { videoToAddToPlaylist = it },
                                 onShowVideoInfo = { infoVideo = it },
+                                onToggleFavoritesBatch = { viewModel.toggleFavoritesBatch(it) },
                                 onToggleBottomBarVisibility = { viewModel.setBottomNavVisible(it) },
                                 isMiniPlayerActive = isMiniPlayerActive,
                                 listState = playlistsListState
@@ -909,6 +980,8 @@ composable(Screen.Onboarding.route) {
                         },
                         onBack = { navController.popBackStack() },
                         onToggleBottomBarVisibility = { viewModel.setBottomNavVisible(it) },
+                        onToggleFavoritesBatch = { viewModel.toggleFavoriteSongsBatch(it) },
+                        onDeleteSongs = { requestDeleteSongs(it) },
                         isMiniPlayerActive = isMiniPlayerActive
                     )
                 }
@@ -924,6 +997,7 @@ composable(Screen.Onboarding.route) {
                             navController.navigate(Screen.Player.route)
                         },
                         onToggleFavorite = { viewModel.toggleFavorite(it) },
+                        onToggleFavoritesBatch = { viewModel.toggleFavoritesBatch(it) },
                         onAddToPlaylist = { videoToAddToPlaylist = it },
                         onShowVideoInfo = { infoVideo = it },
                         onClearAllFavorites = { viewModel.clearAllFavorites() },
@@ -944,6 +1018,7 @@ composable(Screen.Onboarding.route) {
                         onRemoveFromHistory = { viewModel.removeFromHistory(it) },
                         onClearAllHistory = { viewModel.clearAllHistory() },
                         onToggleFavorite = { viewModel.toggleFavorite(it) },
+                        onToggleFavoritesBatch = { viewModel.toggleFavoritesBatch(it) },
                         onAddToPlaylist = { videoToAddToPlaylist = it },
                         onShowVideoInfo = { infoVideo = it },
                         isMiniPlayerActive = isMiniPlayerActive
@@ -971,6 +1046,8 @@ composable(Screen.Onboarding.route) {
                         onAddToPlaylist = { videoToAddToPlaylist = it },
                         onShowVideoInfo = { infoVideo = it },
                         onDeleteVideo = { requestDeleteVideo(it) },
+                        onToggleFavoritesBatch = { viewModel.toggleFavoritesBatch(it) },
+                        onDeleteVideos = { requestDeleteVideos(it) },
                         isMiniPlayerActive = isMiniPlayerActive
                     )
                 }
@@ -1134,6 +1211,36 @@ composable(Screen.Onboarding.route) {
         )
     }
 
+    if (songsToDelete.isNotEmpty()) {
+        val count = songsToDelete.size
+        DeleteMultipleSongsDialog(
+            songs = songsToDelete,
+            onDismiss = { songsToDelete = emptyList() },
+            onConfirm = { deleteFromFileSystem ->
+                if (deleteFromFileSystem && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !android.os.Environment.isExternalStorageManager()) {
+                    viewModel.showToast("Please allow All Files Access to delete from storage")
+                    try {
+                        val intent = Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                            data = Uri.parse("package:${context.packageName}")
+                        }
+                        context.startActivity(intent)
+                    } catch (_: Exception) {
+                        try {
+                            val intent = Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                            context.startActivity(intent)
+                        } catch (_: Exception) {}
+                    }
+                } else {
+                    viewModel.deleteSongs(songsToDelete, deleteFromFileSystem)
+                    songsToDelete = emptyList()
+                    viewModel.showToast(
+                        if (deleteFromFileSystem) "$count songs permanently deleted from storage" else "$count songs removed from library"
+                    )
+                }
+            }
+        )
+    }
+
     videoToDelete?.let { video ->
         DeleteVideoDialog(
             video = video,
@@ -1155,8 +1262,40 @@ composable(Screen.Onboarding.route) {
                 } else {
                     viewModel.deleteVideo(video, deleteFromFileSystem)
                     videoToDelete = null
+                    selectedMainTabVideoIds = emptySet()
                     viewModel.showToast(
                         if (deleteFromFileSystem) "Video permanently deleted from storage" else "Video removed from library"
+                    )
+                }
+            }
+        )
+    }
+
+    if (videosToDelete.isNotEmpty()) {
+        val count = videosToDelete.size
+        DeleteMultipleVideosDialog(
+            videos = videosToDelete,
+            onDismiss = { videosToDelete = emptyList() },
+            onConfirm = { deleteFromFileSystem ->
+                if (deleteFromFileSystem && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !android.os.Environment.isExternalStorageManager()) {
+                    viewModel.showToast("Please allow All Files Access to delete from storage")
+                    try {
+                        val intent = Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                            data = Uri.parse("package:${context.packageName}")
+                        }
+                        context.startActivity(intent)
+                    } catch (_: Exception) {
+                        try {
+                            val intent = Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                            context.startActivity(intent)
+                        } catch (_: Exception) {}
+                    }
+                } else {
+                    viewModel.deleteVideos(videosToDelete, deleteFromFileSystem)
+                    videosToDelete = emptyList()
+                    selectedMainTabVideoIds = emptySet()
+                    viewModel.showToast(
+                        if (deleteFromFileSystem) "$count videos permanently deleted from storage" else "$count videos removed from library"
                     )
                 }
             }

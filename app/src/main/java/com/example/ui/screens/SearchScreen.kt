@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,10 +38,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,8 +57,10 @@ import com.example.domain.model.Video
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.ListItemDivider
 import com.example.ui.components.VideoCard
+import com.example.ui.components.VideoSelectionHeader
 import com.example.ui.theme.NovaAccent
 import com.example.ui.theme.NovaPrimary
+import com.example.ui.utils.shareVideos
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -72,68 +81,113 @@ fun SearchScreen(
     onAddToPlaylist: (Video) -> Unit,
     onShowVideoInfo: (Video) -> Unit,
     onDeleteVideo: (String) -> Unit,
+    onToggleFavoritesBatch: (List<Video>) -> Unit = {},
+    onDeleteVideos: (List<Video>) -> Unit = {},
     isMiniPlayerActive: Boolean = false
 ) {
+    val context = LocalContext.current
+    var selectedVideoIds by remember { mutableStateOf(setOf<String>()) }
+
+    LaunchedEffect(searchResults, query) {
+        if (query.isBlank()) {
+            selectedVideoIds = emptySet()
+        } else if (selectedVideoIds.isNotEmpty()) {
+            val validIds = searchResults.map { it.id }.toSet()
+            selectedVideoIds = selectedVideoIds.intersect(validIds)
+        }
+    }
+
+    val selectedVideos = remember(searchResults, selectedVideoIds) {
+        searchResults.filter { it.id in selectedVideoIds }
+    }
+    val isSelectionMode = selectedVideos.isNotEmpty()
+
+    fun toggleSelection(videoId: String) {
+        selectedVideoIds = if (videoId in selectedVideoIds) {
+            selectedVideoIds - videoId
+        } else {
+            selectedVideoIds + videoId
+        }
+    }
+
+    BackHandler(enabled = isSelectionMode) {
+        selectedVideoIds = emptySet()
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .testTag("search_screen")
     ) {
-        // Search Input Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                placeholder = {
-                    Text(
-                        text = "Search videos...",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(
-                    onSearch = {
-                        if (query.isNotBlank()) {
-                            onSearch(query)
-                        }
-                    }
-                ),
-                leadingIcon = {
-                    IconButton(
-                        onClick = {
+        if (isSelectionMode) {
+            VideoSelectionHeader(
+                selectedCount = selectedVideos.size,
+                allFavorites = selectedVideos.all { it.isFavorite },
+                showInfoAction = (selectedVideos.size == 1),
+                onClearSelection = { selectedVideoIds = emptySet() },
+                onShare = { shareVideos(context, selectedVideos) },
+                onToggleFavorite = { onToggleFavoritesBatch(selectedVideos) },
+                onShowInfo = { selectedVideos.singleOrNull()?.let { onShowVideoInfo(it) } },
+                onDelete = { onDeleteVideos(selectedVideos) },
+                selectedTitles = selectedVideos.map { it.title }
+            )
+        } else {
+            // Search Input Header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    placeholder = {
+                        Text(
+                            text = "Search videos...",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
                             if (query.isNotBlank()) {
                                 onSearch(query)
                             }
                         }
-                    ) {
-                        Icon(Icons.Default.Search, contentDescription = "Search", tint = NovaAccent)
-                    }
-                },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { onQueryChange("") }) {
-                            Icon(Icons.Default.Clear, contentDescription = "Clear", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ),
+                    leadingIcon = {
+                        IconButton(
+                            onClick = {
+                                if (query.isNotBlank()) {
+                                    onSearch(query)
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Default.Search, contentDescription = "Search", tint = NovaAccent)
                         }
-                    }
-                },
-                shape = RoundedCornerShape(24.dp),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    focusedIndicatorColor = NovaAccent,
-                    unfocusedIndicatorColor = Color.Transparent
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("search_text_input")
-            )
+                    },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { onQueryChange("") }) {
+                                Icon(Icons.Default.Clear, contentDescription = "Clear", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(24.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        focusedIndicatorColor = NovaAccent,
+                        unfocusedIndicatorColor = Color.Transparent
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("search_text_input")
+                )
+            }
         }
 
         // Recent Searches when query is empty
@@ -235,11 +289,16 @@ fun SearchScreen(
                     contentPadding = PaddingValues(top = 4.dp, bottom = if (isMiniPlayerActive) 86.dp else 24.dp)
                 ) {
                     itemsIndexed(searchResults, key = { _, video -> video.id }) { index, video ->
+                        val isSelected = video.id in selectedVideoIds
                         VideoCard(
                             video = video,
                             onClick = {
-                                if (query.isNotBlank()) onSearch(query)
-                                onPlayVideo(video, searchResults)
+                                if (isSelectionMode) {
+                                    toggleSelection(video.id)
+                                } else {
+                                    if (query.isNotBlank()) onSearch(query)
+                                    onPlayVideo(video, searchResults)
+                                }
                             },
                             isCurrentlyPlaying = (currentPlayingVideoId == video.id && isPlaying),
                             isLatestPlayed = (video.id == latestPlayedVideoId),
@@ -247,10 +306,13 @@ fun SearchScreen(
                             onToggleFavorite = { onToggleFavorite(video) },
                             onAddToPlaylist = { onAddToPlaylist(video) },
                             onShowInfo = { onShowVideoInfo(video) },
-                            onDelete = { onDeleteVideo(video.id) }
+                            onDelete = { onDeleteVideo(video.id) },
+                            isSelectionMode = isSelectionMode,
+                            isSelected = isSelected,
+                            onLongClick = { toggleSelection(video.id) }
                         )
                         if (index < searchResults.lastIndex) {
-                            ListItemDivider(modifier = Modifier.padding(start = 158.dp, end = 16.dp))
+                            ListItemDivider(modifier = Modifier.padding(start = 164.dp, end = 16.dp))
                         }
                     }
                 }

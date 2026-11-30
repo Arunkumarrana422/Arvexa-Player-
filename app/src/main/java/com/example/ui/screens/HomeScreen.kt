@@ -101,7 +101,9 @@ fun HomeScreen(
     onShowVideoInfo: (Video) -> Unit,
     onDeleteVideo: (String) -> Unit,
     onShowEqualizer: () -> Unit = {},
-    isMiniPlayerActive: Boolean = false
+    isMiniPlayerActive: Boolean = false,
+    selectedVideoIds: Set<String> = emptySet(),
+    onToggleVideoSelection: (String) -> Unit = {}
 ) {
     val latestPlayedVideoId = androidx.compose.runtime.remember(recentVideos, continueWatching, currentPlayingVideoId) {
         if (currentPlayingVideoId != null) {
@@ -289,20 +291,31 @@ fun HomeScreen(
             }
 
             val previewVideos = recentVideos.take(6)
+            val isSelectionMode = selectedVideoIds.isNotEmpty()
             itemsIndexed(previewVideos, key = { _, video -> video.id }) { index, video ->
+                val isSelected = video.id in selectedVideoIds
                 VideoCard(
                     video = video,
-                    onClick = { onPlayVideo(video, recentVideos) },
+                    onClick = {
+                        if (isSelectionMode) {
+                            onToggleVideoSelection(video.id)
+                        } else {
+                            onPlayVideo(video, recentVideos)
+                        }
+                    },
                     isCurrentlyPlaying = (currentPlayingVideoId == video.id && isPlaying),
                     isLatestPlayed = (video.id == latestPlayedVideoId),
                     currentPosMs = currentPosMs,
                     onToggleFavorite = { onToggleFavorite(video) },
                     onAddToPlaylist = { onAddToPlaylist(video) },
                     onShowInfo = { onShowVideoInfo(video) },
-                    onDelete = { onDeleteVideo(video.id) }
+                    onDelete = { onDeleteVideo(video.id) },
+                    isSelectionMode = isSelectionMode,
+                    isSelected = isSelected,
+                    onLongClick = { onToggleVideoSelection(video.id) }
                 )
                 if (index < previewVideos.lastIndex) {
-                    com.example.ui.components.ListItemDivider(modifier = Modifier.padding(start = 158.dp, end = 16.dp))
+                    com.example.ui.components.ListItemDivider(modifier = Modifier.padding(start = 164.dp, end = 16.dp))
                 }
             }
         }

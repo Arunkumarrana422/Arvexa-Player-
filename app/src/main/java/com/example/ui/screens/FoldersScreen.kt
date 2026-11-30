@@ -31,10 +31,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -49,7 +54,9 @@ import com.example.ui.components.FolderGridCard
 import com.example.ui.components.ListItemDivider
 import com.example.ui.components.VideoCard
 import com.example.ui.components.VideoGridCard
+import com.example.ui.components.VideoSelectionHeader
 import com.example.ui.theme.NovaAccent
+import com.example.ui.utils.shareVideos
 
 @Composable
 fun FoldersScreen(
@@ -72,19 +79,19 @@ fun FoldersScreen(
     onAddToPlaylist: (Video) -> Unit,
     onShowVideoInfo: (Video) -> Unit,
     onDeleteVideo: (String) -> Unit,
+    onToggleFavoritesBatch: (List<Video>) -> Unit = {},
+    onDeleteVideos: (List<Video>) -> Unit = {},
     isMiniPlayerActive: Boolean = false,
     overviewListState: LazyListState = rememberLazyListState(),
     overviewGridState: LazyGridState = rememberLazyGridState()
 ) {
+    val context = LocalContext.current
     val currentSelectedFolder = remember(selectedFolder, folders) {
         selectedFolder?.let { sf -> folders.find { it.name == sf.name } ?: sf }
     }
 
     if (currentSelectedFolder != null) {
-        BackHandler {
-            onSelectFolder(null)
-        }
-
+        var selectedVideoIds by remember(currentSelectedFolder.name) { mutableStateOf(setOf<String>()) }
         val sortedVideos = remember(currentSelectedFolder.videos, sortOption) {
             when (sortOption) {
                 SortOption.DATE_DESC -> currentSelectedFolder.videos.sortedByDescending { it.dateAdded }
@@ -94,6 +101,34 @@ fun FoldersScreen(
                 SortOption.DURATION_DESC -> currentSelectedFolder.videos.sortedByDescending { it.durationMs }
                 SortOption.SIZE_DESC -> currentSelectedFolder.videos.sortedByDescending { it.sizeBytes }
                 SortOption.RECENTLY_PLAYED -> currentSelectedFolder.videos.sortedByDescending { it.lastPlayedTimestamp }
+            }
+        }
+
+        LaunchedEffect(sortedVideos) {
+            if (selectedVideoIds.isNotEmpty()) {
+                val validIds = sortedVideos.map { it.id }.toSet()
+                selectedVideoIds = selectedVideoIds.intersect(validIds)
+            }
+        }
+
+        val selectedVideos = remember(sortedVideos, selectedVideoIds) {
+            sortedVideos.filter { it.id in selectedVideoIds }
+        }
+        val isSelectionMode = selectedVideos.isNotEmpty()
+
+        fun toggleSelection(videoId: String) {
+            selectedVideoIds = if (videoId in selectedVideoIds) {
+                selectedVideoIds - videoId
+            } else {
+                selectedVideoIds + videoId
+            }
+        }
+
+        BackHandler {
+            if (isSelectionMode) {
+                selectedVideoIds = emptySet()
+            } else {
+                onSelectFolder(null)
             }
         }
 
@@ -111,40 +146,54 @@ fun FoldersScreen(
                 .fillMaxSize()
                 .testTag("folder_detail_view")
         ) {
-            // Folder Breadcrumb Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = currentSelectedFolder.name,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = "${currentSelectedFolder.videoCount} videos • ${currentSelectedFolder.totalDurationFormatted}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NovaAccent
-                    )
-                }
-
-                Button(
-                    onClick = {
-                        if (sortedVideos.isNotEmpty()) {
-                            onPlayVideo(sortedVideos.first(), sortedVideos)
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = NovaAccent, contentColor = Color.White),
-                    shape = androidx.compose.foundation.shape.CircleShape,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+            if (isSelectionMode) {
+                VideoSelectionHeader(
+                    selectedCount = selectedVideos.size,
+                    allFavorites = selectedVideos.all { it.isFavorite },
+                    showInfoAction = (selectedVideos.size == 1),
+                    onClearSelection = { selectedVideoIds = emptySet() },
+                    onShare = { shareVideos(context, selectedVideos) },
+                    onToggleFavorite = { onToggleFavoritesBatch(selectedVideos) },
+                    onShowInfo = { selectedVideos.singleOrNull()?.let { onShowVideoInfo(it) } },
+                    onDelete = { onDeleteVideos(selectedVideos) },
+                    selectedTitles = selectedVideos.map { it.title }
+                )
+            } else {
+                // Folder Breadcrumb Header
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Play All", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = currentSelectedFolder.name,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "${currentSelectedFolder.videoCount} videos • ${currentSelectedFolder.totalDurationFormatted}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NovaAccent
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            if (sortedVideos.isNotEmpty()) {
+                                onPlayVideo(sortedVideos.first(), sortedVideos)
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = NovaAccent, contentColor = Color.White),
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Play All", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
 
@@ -161,19 +210,29 @@ fun FoldersScreen(
                     contentPadding = PaddingValues(top = 4.dp, bottom = if (isMiniPlayerActive) 86.dp else 24.dp)
                 ) {
                     itemsIndexed(sortedVideos, key = { _, video -> video.id }) { index, video ->
+                        val isSelected = video.id in selectedVideoIds
                         VideoCard(
                             video = video,
-                            onClick = { onPlayVideo(video, sortedVideos) },
+                            onClick = {
+                                if (isSelectionMode) {
+                                    toggleSelection(video.id)
+                                } else {
+                                    onPlayVideo(video, sortedVideos)
+                                }
+                            },
                             isCurrentlyPlaying = (currentPlayingVideoId == video.id && isPlaying),
                             isLatestPlayed = (video.id == latestPlayedVideoId),
                             currentPosMs = currentPosMs,
                             onToggleFavorite = { onToggleFavorite(video) },
                             onAddToPlaylist = { onAddToPlaylist(video) },
                             onShowInfo = { onShowVideoInfo(video) },
-                            onDelete = { onDeleteVideo(video.id) }
+                            onDelete = { onDeleteVideo(video.id) },
+                            isSelectionMode = isSelectionMode,
+                            isSelected = isSelected,
+                            onLongClick = { toggleSelection(video.id) }
                         )
                         if (index < sortedVideos.lastIndex) {
-                            ListItemDivider(modifier = Modifier.padding(start = 158.dp, end = 16.dp))
+                            ListItemDivider(modifier = Modifier.padding(start = 164.dp, end = 16.dp))
                         }
                     }
                 }
@@ -186,16 +245,26 @@ fun FoldersScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(sortedVideos, key = { it.id }) { video ->
+                        val isSelected = video.id in selectedVideoIds
                         VideoGridCard(
                             video = video,
-                            onClick = { onPlayVideo(video, sortedVideos) },
+                            onClick = {
+                                if (isSelectionMode) {
+                                    toggleSelection(video.id)
+                                } else {
+                                    onPlayVideo(video, sortedVideos)
+                                }
+                            },
                             isCurrentlyPlaying = (currentPlayingVideoId == video.id && isPlaying),
                             isLatestPlayed = (video.id == latestPlayedVideoId),
                             currentPosMs = currentPosMs,
                             onToggleFavorite = { onToggleFavorite(video) },
                             onAddToPlaylist = { onAddToPlaylist(video) },
                             onShowInfo = { onShowVideoInfo(video) },
-                            onDelete = { onDeleteVideo(video.id) }
+                            onDelete = { onDeleteVideo(video.id) },
+                            isSelectionMode = isSelectionMode,
+                            isSelected = isSelected,
+                            onLongClick = { toggleSelection(video.id) }
                         )
                     }
                 }

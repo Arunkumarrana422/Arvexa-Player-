@@ -283,6 +283,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         musicRepository.toggleFavorite(song)
     }
 
+    fun toggleFavoriteSongsBatch(songs: List<Song>) {
+        if (songs.isEmpty()) return
+        val allCurrentlyFav = songs.all { it.isFavorite }
+        val targets = if (allCurrentlyFav) {
+            songs.filter { it.isFavorite }
+        } else {
+            songs.filter { !it.isFavorite }
+        }
+        targets.forEach { song ->
+            musicRepository.toggleFavorite(song)
+        }
+    }
+
     fun createAudioPlaylist(name: String, description: String = "") {
         musicRepository.createPlaylist(name, description)
     }
@@ -308,6 +321,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun deleteSongs(songs: List<Song>, deleteFromFileSystem: Boolean = false) {
+        if (songs.isEmpty()) return
+        viewModelScope.launch {
+            songs.forEach { song ->
+                musicRepository.deleteSong(song, deleteFromFileSystem) {
+                    _needManageStorage.value = true
+                }
+            }
+        }
+    }
+
     fun deleteAudioPlaylist(playlistId: Long) {
         musicRepository.deletePlaylist(playlistId)
     }
@@ -318,10 +342,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleFavoritesBatch(videos: List<Video>) {
+        if (videos.isEmpty()) return
+        viewModelScope.launch {
+            val allCurrentlyFav = videos.all { it.isFavorite }
+            val targets = if (allCurrentlyFav) {
+                videos.filter { it.isFavorite }
+            } else {
+                videos.filter { !it.isFavorite }
+            }
+            targets.forEach { video ->
+                repository.toggleFavorite(video)
+            }
+        }
+    }
+
     fun deleteVideo(video: Video, deleteFromFileSystem: Boolean = false) {
         viewModelScope.launch {
             repository.deleteVideo(video, deleteFromFileSystem) {
                 _needManageStorage.value = true
+            }
+        }
+    }
+
+    fun deleteVideos(videos: List<Video>, deleteFromFileSystem: Boolean = false) {
+        if (videos.isEmpty()) return
+        viewModelScope.launch {
+            videos.forEach { video ->
+                repository.deleteVideo(video, deleteFromFileSystem) {
+                    _needManageStorage.value = true
+                }
             }
         }
     }
