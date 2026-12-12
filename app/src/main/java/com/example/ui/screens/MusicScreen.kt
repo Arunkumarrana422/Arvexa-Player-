@@ -103,6 +103,7 @@ import com.example.ui.components.EmptyStateView
 import com.example.ui.components.DeletePlaylistConfirmDialog
 import com.example.ui.components.AddSongsScreen
 import com.example.ui.components.ListItemDivider
+import com.example.ui.components.NovaPullToRefreshBox
 import com.example.ui.components.NowPlayingEqualizer
 import com.example.ui.components.VideoSelectionHeader
 import androidx.compose.animation.core.Animatable
@@ -168,6 +169,8 @@ fun MusicScreen(
     onToggleBottomBarVisibility: ((Boolean) -> Unit)? = null,
     onToggleFavoritesBatch: (List<Song>) -> Unit = {},
     onDeleteSongs: (List<Song>) -> Unit = {},
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     modifier: Modifier = Modifier,
     isMiniPlayerActive: Boolean = false
 ) {
@@ -357,6 +360,8 @@ fun MusicScreen(
             onAddToPlaylist = onAddToPlaylist,
             onToggleFavoritesBatch = onToggleFavoritesBatch,
             onDeleteSongs = onDeleteSongs,
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
             onBack = { selectedFolder = null },
             isMiniPlayerActive = isMiniPlayerActive
         )
@@ -374,6 +379,8 @@ fun MusicScreen(
             onAddToPlaylist = onAddToPlaylist,
             onToggleFavoritesBatch = onToggleFavoritesBatch,
             onDeleteSongs = onDeleteSongs,
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
             onBack = { selectedAlbum = null },
             isMiniPlayerActive = isMiniPlayerActive
         )
@@ -391,6 +398,8 @@ fun MusicScreen(
             onAddToPlaylist = onAddToPlaylist,
             onToggleFavoritesBatch = onToggleFavoritesBatch,
             onDeleteSongs = onDeleteSongs,
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
             onBack = { selectedArtist = null },
             isMiniPlayerActive = isMiniPlayerActive
         )
@@ -410,6 +419,8 @@ fun MusicScreen(
             onDeletePlaylist = onDeletePlaylist,
             onAddSongsToPlaylist = onAddSongsToPlaylist,
             onToggleFavoritesBatch = onToggleFavoritesBatch,
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
             onBack = { selectedPlaylist = null },
             onToggleBottomBarVisibility = onToggleBottomBarVisibility,
             isMiniPlayerActive = isMiniPlayerActive
@@ -604,6 +615,11 @@ fun MusicScreen(
         ) { page ->
             when (page) {
                 0 -> { // Tracks
+                    NovaPullToRefreshBox(
+                        isRefreshing = isRefreshing,
+                        onRefresh = onRefresh,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
                     if (filteredSongs.isEmpty()) {
                         EmptyStateView(
                             icon = Icons.Default.MusicNote,
@@ -641,9 +657,15 @@ fun MusicScreen(
                             }
                         }
                     }
+                    }
                 }
 
                 1 -> { // Artists
+                    NovaPullToRefreshBox(
+                        isRefreshing = isRefreshing,
+                        onRefresh = onRefresh,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
                     if (artists.isEmpty()) {
                         EmptyStateView(icon = Icons.Default.Person, title = "No Artists", description = "No artist tags available.")
                     } else {
@@ -719,9 +741,15 @@ fun MusicScreen(
                             }
                         }
                     }
+                    }
                 }
 
                 2 -> { // Albums
+                    NovaPullToRefreshBox(
+                        isRefreshing = isRefreshing,
+                        onRefresh = onRefresh,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
                     if (albums.isEmpty()) {
                         EmptyStateView(icon = Icons.Default.Album, title = "No Albums", description = "No albums discovered.")
                     } else {
@@ -789,9 +817,15 @@ fun MusicScreen(
                             }
                         }
                     }
+                    }
                 }
 
                 3 -> { // Folders
+                    NovaPullToRefreshBox(
+                        isRefreshing = isRefreshing,
+                        onRefresh = onRefresh,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
                     if (folders.isEmpty()) {
                         EmptyStateView(icon = Icons.Default.Folder, title = "No Music Folders", description = "No audio directories found.")
                     } else {
@@ -839,6 +873,7 @@ fun MusicScreen(
                             }
                         }
                     }
+                    }
                 }
 
                 4 -> { // Playlists
@@ -854,6 +889,11 @@ fun MusicScreen(
                             )
                         }
 
+                        NovaPullToRefreshBox(
+                            isRefreshing = isRefreshing,
+                            onRefresh = onRefresh,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
                         if (playlists.isEmpty()) {
                             EmptyStateView(
                                 icon = Icons.Default.PlaylistPlay,
@@ -908,10 +948,16 @@ fun MusicScreen(
                                 }
                             }
                         }
+                        }
                     }
                 }
 
                 5 -> { // Favorites
+                    NovaPullToRefreshBox(
+                        isRefreshing = isRefreshing,
+                        onRefresh = onRefresh,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
                     if (favoriteSongs.isEmpty()) {
                         EmptyStateView(
                             icon = Icons.Default.Favorite,
@@ -949,6 +995,7 @@ fun MusicScreen(
                             }
                         }
                     }
+                    }
                 }
             }
         }
@@ -968,6 +1015,8 @@ fun FolderDetailScreen(
     onAddToPlaylist: (Song) -> Unit,
     onToggleFavoritesBatch: (List<Song>) -> Unit = {},
     onDeleteSongs: (List<Song>) -> Unit = {},
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1055,6 +1104,11 @@ fun FolderDetailScreen(
 
         Spacer(modifier = Modifier.height(6.dp))
 
+        NovaPullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize()
+        ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 4.dp, bottom = if (isMiniPlayerActive) 86.dp else 24.dp)
@@ -1083,6 +1137,7 @@ fun FolderDetailScreen(
                 }
             }
         }
+        }
     }
 }
 
@@ -1098,6 +1153,8 @@ fun AlbumDetailScreen(
     onAddToPlaylist: (Song) -> Unit,
     onToggleFavoritesBatch: (List<Song>) -> Unit = {},
     onDeleteSongs: (List<Song>) -> Unit = {},
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1185,6 +1242,11 @@ fun AlbumDetailScreen(
 
         Spacer(modifier = Modifier.height(6.dp))
 
+        NovaPullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize()
+        ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 4.dp, bottom = if (isMiniPlayerActive) 86.dp else 24.dp)
@@ -1213,6 +1275,7 @@ fun AlbumDetailScreen(
                 }
             }
         }
+        }
     }
 }
 
@@ -1228,6 +1291,8 @@ fun ArtistDetailScreen(
     onAddToPlaylist: (Song) -> Unit,
     onToggleFavoritesBatch: (List<Song>) -> Unit = {},
     onDeleteSongs: (List<Song>) -> Unit = {},
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1315,6 +1380,11 @@ fun ArtistDetailScreen(
 
         Spacer(modifier = Modifier.height(6.dp))
 
+        NovaPullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize()
+        ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 4.dp, bottom = if (isMiniPlayerActive) 86.dp else 24.dp)
@@ -1343,6 +1413,7 @@ fun ArtistDetailScreen(
                 }
             }
         }
+        }
     }
 }
 
@@ -1360,6 +1431,8 @@ fun PlaylistDetailScreen(
     onDeletePlaylist: ((Long) -> Unit)?,
     onAddSongsToPlaylist: ((Long, List<Song>) -> Unit)? = null,
     onToggleFavoritesBatch: (List<Song>) -> Unit = {},
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     onBack: () -> Unit,
     onToggleBottomBarVisibility: ((Boolean) -> Unit)? = null
 ) {
@@ -1526,6 +1599,11 @@ fun PlaylistDetailScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
+        NovaPullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize()
+        ) {
         if (playlist.songs.isEmpty()) {
             EmptyStateView(
                 icon = Icons.Default.PlaylistPlay,
@@ -1561,6 +1639,7 @@ fun PlaylistDetailScreen(
                     }
                 }
             }
+        }
         }
     }
 }

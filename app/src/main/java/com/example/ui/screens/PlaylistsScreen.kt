@@ -69,6 +69,7 @@ import com.example.ui.components.EmptyStateView
 import com.example.ui.components.DeletePlaylistConfirmDialog
 import com.example.ui.components.AddVideosScreen
 import com.example.ui.components.ListItemDivider
+import com.example.ui.components.NovaPullToRefreshBox
 import com.example.ui.components.PlaylistCard
 import com.example.ui.components.VideoCard
 import com.example.ui.components.VideoSelectionHeader
@@ -165,6 +166,8 @@ fun PlaylistsScreen(
     onShowVideoInfo: (Video) -> Unit,
     onToggleFavoritesBatch: (List<Video>) -> Unit = {},
     onToggleBottomBarVisibility: ((Boolean) -> Unit)? = null,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     isMiniPlayerActive: Boolean = false,
     listState: LazyListState = rememberLazyListState()
 ) {
@@ -332,6 +335,11 @@ fun PlaylistsScreen(
                 }
             }
 
+            NovaPullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = onRefresh,
+                modifier = Modifier.fillMaxSize()
+            ) {
             if (playlistVideos.isEmpty()) {
                 EmptyStateView(
                     icon = Icons.Default.PlaylistPlay,
@@ -378,6 +386,7 @@ fun PlaylistsScreen(
                     }
                 }
             }
+            }
         }
     } else {
         Column(
@@ -396,6 +405,11 @@ fun PlaylistsScreen(
                 )
             }
 
+            NovaPullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = onRefresh,
+                modifier = Modifier.fillMaxSize()
+            ) {
             if (playlists.isEmpty()) {
                 EmptyStateView(
                     icon = Icons.Default.PlaylistPlay,
@@ -419,6 +433,7 @@ fun PlaylistsScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

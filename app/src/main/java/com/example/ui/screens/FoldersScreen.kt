@@ -52,6 +52,7 @@ import com.example.ui.components.EmptyStateView
 import com.example.ui.components.FolderCard
 import com.example.ui.components.FolderGridCard
 import com.example.ui.components.ListItemDivider
+import com.example.ui.components.NovaPullToRefreshBox
 import com.example.ui.components.VideoCard
 import com.example.ui.components.VideoGridCard
 import com.example.ui.components.VideoSelectionHeader
@@ -198,6 +199,11 @@ fun FoldersScreen(
             }
 
             // Videos List / Grid
+            NovaPullToRefreshBox(
+                isRefreshing = isScanning,
+                onRefresh = { onRefresh?.invoke() },
+                modifier = Modifier.fillMaxSize()
+            ) {
             if (sortedVideos.isEmpty()) {
                 EmptyStateView(
                     icon = Icons.Default.Folder,
@@ -269,9 +275,15 @@ fun FoldersScreen(
                     }
                 }
             }
+            }
         }
     } else {
         // Folder Overview List / Grid
+        NovaPullToRefreshBox(
+            isRefreshing = isScanning,
+            onRefresh = { onRefresh?.invoke() },
+            modifier = Modifier.fillMaxSize()
+        ) {
         if (folders.isEmpty()) {
             EmptyStateView(
                 icon = Icons.Default.Folder,
@@ -322,6 +334,7 @@ fun FoldersScreen(
                     )
                 }
             }
+        }
         }
     }
 }

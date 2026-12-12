@@ -61,6 +61,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.core.content.ContextCompat
 import androidx.activity.result.IntentSenderRequest
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -80,19 +82,25 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import com.example.ui.theme.NovaAccent
+import com.example.ui.theme.isNightMode
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -169,18 +177,21 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         checkAndRequestPermissions()
-        handleIncomingIntent(intent)
+        if (savedInstanceState == null) {
+            handleIncomingIntent(intent)
+        }
 
         setContent {
             val userSettings by viewModel.userSettings.collectAsState()
             val isFullPlayerOpen by viewModel.audioPlayerManager.isFullPlayerOpen.collectAsState()
             val currentSong by viewModel.audioPlayerManager.currentSong.collectAsState()
+            val openVideoPlayerRequest by viewModel.openVideoPlayerRequest.collectAsState()
             val isMusicPlayerVisible = isFullPlayerOpen && currentSong != null
 
             NovaPlayerTheme(
                 themePreference = userSettings.theme,
                 appThemeColor = userSettings.appThemeColor,
-                forceDarkSystemBars = isMusicPlayerVisible
+                forceDarkSystemBars = isMusicPlayerVisible || openVideoPlayerRequest > 0L
             ) {
                 NovaPlayerApp(
                     viewModel = viewModel,
@@ -247,12 +258,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleIncomingIntent(intent)
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_VIEW) {
-            val uri: Uri? = intent.data
+            val uri: Uri? = intent.data ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
             if (uri != null) {
                 val videoTitle = getDisplayNameFromUri(this, uri)
                 val video = Video(
@@ -268,7 +280,9 @@ class MainActivity : ComponentActivity() {
                     dateAdded = System.currentTimeMillis(),
                     folderName = "External"
                 )
+                viewModel.audioPlayerManager.closeFullPlayer()
                 viewModel.playerManager.playVideo(video)
+                viewModel.requestOpenVideoPlayer()
             }
         }
     }
@@ -447,6 +461,18 @@ fun NovaPlayerApp(
             }
         }
     }
+
+    val openVideoPlayerRequest by viewModel.openVideoPlayerRequest.collectAsState()
+    LaunchedEffect(openVideoPlayerRequest, navBackStackEntry) {
+        if (openVideoPlayerRequest > 0L && navBackStackEntry != null) {
+            if (currentRoute != Screen.Player.route) {
+                navController.navigate(Screen.Player.route) {
+                    launchSingleTop = true
+                }
+            }
+            viewModel.consumeOpenVideoPlayerRequest()
+        }
+    }
     val allVideos by viewModel.allVideos.collectAsState()
     val favoriteVideos by viewModel.favoriteVideos.collectAsState()
     val watchHistory by viewModel.watchHistory.collectAsState()
@@ -460,6 +486,7 @@ fun NovaPlayerApp(
     val selectedFolder by viewModel.selectedFolder.collectAsState()
     val selectedPlaylist by viewModel.selectedPlaylist.collectAsState()
     val isScanning by viewModel.isScanning.collectAsState()
+    val isRefreshing by viewModel.isRefreshing.collectAsState()
     val isBottomNavVisible by viewModel.isBottomNavVisible.collectAsState()
 
     // Music states
@@ -474,7 +501,8 @@ fun NovaPlayerApp(
     val isPlaying by viewModel.playerManager.isPlaying.collectAsState()
     val currentPosMs by viewModel.playerManager.currentPositionMs.collectAsState()
 
-    val isPlayerScreen = currentRoute == Screen.Player.route || currentRoute == "player"
+    val initialOpenPlayer = remember { viewModel.openVideoPlayerRequest.value > 0L }
+    val isPlayerScreen = currentRoute == Screen.Player.route || currentRoute == "player" || (currentRoute == null && initialOpenPlayer)
     val isSettingsOrInfoScreen = currentRoute == Screen.Settings.route || currentRoute == Screen.About.route || currentRoute == Screen.PrivacyPolicy.route
     val hideMiniPlayerOnRoutes = remember(currentRoute) {
         setOf(
@@ -526,7 +554,7 @@ fun NovaPlayerApp(
     }
 
     val sharedPrefs = remember { context.getSharedPreferences("nova_prefs", Context.MODE_PRIVATE) }
-    val startDestination = Screen.MainTabs.route
+    val startDestination = if (initialOpenPlayer) Screen.Player.route else Screen.MainTabs.route
 
     // Main 4 tabs Pager (Default start at Folders = index 2)
     val pagerState = rememberPagerState(initialPage = 2) { 4 }
@@ -536,7 +564,7 @@ fun NovaPlayerApp(
     val foldersGridState = rememberLazyGridState()
     val playlistsListState = rememberLazyListState()
 
-    val isMainTabs = currentRoute == Screen.MainTabs.route || currentRoute == null
+    val isMainTabs = currentRoute == Screen.MainTabs.route || (currentRoute == null && !initialOpenPlayer)
     val isAtMainRoot = isMainTabs && selectedFolder == null && selectedPlaylist == null && isBottomNavVisible
     val showBottomBar = isAtMainRoot
     val showTopBar = isAtMainRoot
@@ -793,18 +821,85 @@ fun NovaPlayerApp(
             }
         },
         contentWindowInsets = WindowInsets.statusBars,
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = if (isPlayerScreen) Color.Black else MaterialTheme.colorScheme.background
     ) { innerPadding ->
+        val isDarkThemeActive = isNightMode()
+        val miniPlayerBackdropLayer = rememberGraphicsLayer()
+        val backdropOriginInRoot = remember { mutableStateOf(Offset.Zero) }
+        val backdropTickHolder = remember { object { var count = 0 } }
+        val backdropDrawTick = remember { mutableIntStateOf(0) }
+        val captureMiniPlayerBackdrop = isDarkThemeActive &&
+            isMiniPlayerActive &&
+            !isPlayerScreen &&
+            !isSettingsOrInfoScreen &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .nestedScroll(headerNestedScrollConnection)
                 .padding(if (isPlayerScreen) androidx.compose.foundation.layout.PaddingValues(0.dp) else innerPadding)
         ) {
-            NavHost(
-                navController = navController,
-                startDestination = startDestination,
-                modifier = Modifier.fillMaxSize()
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { coords ->
+                        backdropOriginInRoot.value = coords.positionInRoot()
+                    }
+                    .drawWithContent {
+                        if (captureMiniPlayerBackdrop && size.width > 0f && size.height > 0f) {
+                            miniPlayerBackdropLayer.record {
+                                this@drawWithContent.drawContent()
+                            }
+                            drawLayer(miniPlayerBackdropLayer)
+                            backdropTickHolder.count += 1
+                            backdropDrawTick.intValue = backdropTickHolder.count
+                        } else {
+                            drawContent()
+                        }
+                    }
+                    .background(if (isPlayerScreen) Color.Black else MaterialTheme.colorScheme.background)
+            ) {
+                NavHost(
+                    navController = navController,
+                    startDestination = startDestination,
+                    modifier = Modifier.fillMaxSize(),
+                enterTransition = {
+                    if (targetState.destination.route == Screen.Player.route ||
+                        initialState.destination.route == Screen.Player.route
+                    ) {
+                        EnterTransition.None
+                    } else {
+                        fadeIn(animationSpec = tween(250))
+                    }
+                },
+                exitTransition = {
+                    if (targetState.destination.route == Screen.Player.route ||
+                        initialState.destination.route == Screen.Player.route
+                    ) {
+                        ExitTransition.None
+                    } else {
+                        fadeOut(animationSpec = tween(250))
+                    }
+                },
+                popEnterTransition = {
+                    if (targetState.destination.route == Screen.Player.route ||
+                        initialState.destination.route == Screen.Player.route
+                    ) {
+                        EnterTransition.None
+                    } else {
+                        fadeIn(animationSpec = tween(250))
+                    }
+                },
+                popExitTransition = {
+                    if (targetState.destination.route == Screen.Player.route ||
+                        initialState.destination.route == Screen.Player.route
+                    ) {
+                        ExitTransition.None
+                    } else {
+                        fadeOut(animationSpec = tween(250))
+                    }
+                }
             ) {
 composable(Screen.Onboarding.route) {
                     OnboardingScreen(
@@ -859,6 +954,8 @@ composable(Screen.Onboarding.route) {
                                 onDeleteVideo = { requestDeleteVideo(it) },
                                 onShowEqualizer = { showEqualizerSheet = true },
                                 isMiniPlayerActive = isMiniPlayerActive,
+                                isRefreshing = isRefreshing,
+                                onRefresh = { viewModel.refreshLibrary() },
                                 selectedVideoIds = selectedMainTabVideoIds,
                                 onToggleVideoSelection = { toggleMainTabVideoSelection(it) }
                             )
@@ -867,13 +964,13 @@ composable(Screen.Onboarding.route) {
                                 videos = allVideos,
                                 sortOption = userSettings.sortOption,
                                 viewMode = userSettings.viewMode,
-                                isScanning = isScanning,
+                                isScanning = isRefreshing,
                                 currentPlayingVideoId = currentVideoPlaying?.id,
                                 isPlaying = isPlaying,
                                 currentPosMs = currentPosMs,
                                 onSortChange = { viewModel.setSortOption(it) },
                                 onViewModeChange = { viewModel.setViewMode(it) },
-                                onRefresh = { viewModel.scanLibrary() },
+                                onRefresh = { viewModel.refreshLibrary() },
                                 onPlayVideo = { video, playlist ->
                                     viewModel.playerManager.playVideo(video, playlist)
                                     navController.navigate(Screen.Player.route)
@@ -900,8 +997,8 @@ composable(Screen.Onboarding.route) {
                                 isPlaying = isPlaying,
                                 currentPosMs = currentPosMs,
                                 currentPlayingVideo = currentVideoPlaying,
-                                isScanning = isScanning,
-                                onRefresh = { viewModel.scanLibrary() },
+                                isScanning = isRefreshing,
+                                onRefresh = { viewModel.refreshLibrary() },
                                 onSelectFolder = { viewModel.selectFolder(it) },
                                 onPlayVideo = { video, playlist ->
                                     viewModel.playerManager.playVideo(video, playlist)
@@ -944,6 +1041,8 @@ composable(Screen.Onboarding.route) {
                                 onToggleFavoritesBatch = { viewModel.toggleFavoritesBatch(it) },
                                 onToggleBottomBarVisibility = { viewModel.setBottomNavVisible(it) },
                                 isMiniPlayerActive = isMiniPlayerActive,
+                                isRefreshing = isRefreshing,
+                                onRefresh = { viewModel.refreshLibrary() },
                                 listState = playlistsListState
                             )
                         }
@@ -982,7 +1081,9 @@ composable(Screen.Onboarding.route) {
                         onToggleBottomBarVisibility = { viewModel.setBottomNavVisible(it) },
                         onToggleFavoritesBatch = { viewModel.toggleFavoriteSongsBatch(it) },
                         onDeleteSongs = { requestDeleteSongs(it) },
-                        isMiniPlayerActive = isMiniPlayerActive
+                        isMiniPlayerActive = isMiniPlayerActive,
+                        isRefreshing = isRefreshing,
+                        onRefresh = { viewModel.refreshLibrary() }
                     )
                 }
 
@@ -1001,7 +1102,9 @@ composable(Screen.Onboarding.route) {
                         onAddToPlaylist = { videoToAddToPlaylist = it },
                         onShowVideoInfo = { infoVideo = it },
                         onClearAllFavorites = { viewModel.clearAllFavorites() },
-                        isMiniPlayerActive = isMiniPlayerActive
+                        isMiniPlayerActive = isMiniPlayerActive,
+                        isRefreshing = isRefreshing,
+                        onRefresh = { viewModel.refreshLibrary() }
                     )
                 }
 
@@ -1021,7 +1124,9 @@ composable(Screen.Onboarding.route) {
                         onToggleFavoritesBatch = { viewModel.toggleFavoritesBatch(it) },
                         onAddToPlaylist = { videoToAddToPlaylist = it },
                         onShowVideoInfo = { infoVideo = it },
-                        isMiniPlayerActive = isMiniPlayerActive
+                        isMiniPlayerActive = isMiniPlayerActive,
+                        isRefreshing = isRefreshing,
+                        onRefresh = { viewModel.refreshLibrary() }
                     )
                 }
 
@@ -1069,7 +1174,7 @@ composable(Screen.Onboarding.route) {
                         onHwDecoderToggle = { viewModel.setHardwareDecoder(it) },
                         onSaveHistoryToggle = { viewModel.setSaveHistory(it) },
                         onIncludeSmallVideosToggle = { viewModel.setIncludeSmallVideos(it) },
-                        onRescanLibrary = { viewModel.scanLibrary() },
+                        onRescanLibrary = { viewModel.refreshLibrary() },
                         onClearWatchHistory = { viewModel.clearAllHistory() },
                         onClearSearchHistory = { viewModel.clearSearchHistory() },
                         onNavigateToAbout = { navController.navigate(Screen.About.route) },
@@ -1096,10 +1201,18 @@ composable(Screen.Onboarding.route) {
                         settings = userSettings,
                         onFontSizeChange = { viewModel.setSubtitleFontSize(it) },
                         onColorChange = { text, bg -> viewModel.setSubtitleColors(text, bg) },
-                        onBack = { navController.popBackStack() },
+                        onBack = {
+                            if (!navController.popBackStack()) {
+                                navController.navigate(Screen.MainTabs.route) {
+                                    popUpTo(Screen.Player.route) { inclusive = true }
+                                    launchSingleTop = true
+                                }
+                            }
+                        },
                         onEnterPiP = onEnterPiP
                     )
                 }
+            }
             }
 
             // MiniPlayer Overlay with smooth slide in/out animation
@@ -1130,7 +1243,10 @@ composable(Screen.Onboarding.route) {
                             audioPlayerManager = viewModel.audioPlayerManager,
                             onExpand = {
                                 viewModel.audioPlayerManager.openFullPlayer()
-                            }
+                            },
+                            backdropGraphicsLayer = if (captureMiniPlayerBackdrop) miniPlayerBackdropLayer else null,
+                            backdropOriginInRoot = { backdropOriginInRoot.value },
+                            backdropDrawTick = { backdropDrawTick.intValue }
                         )
                     }
                 }

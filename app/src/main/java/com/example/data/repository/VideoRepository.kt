@@ -4,8 +4,10 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.IntentSender
 import android.database.Cursor
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import com.example.data.datasource.SampleMediaSource
@@ -22,8 +24,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.resume
 
 class VideoRepository(private val context: Context) {
     private val database = NovaDatabase.getDatabase(context)
@@ -32,12 +38,113 @@ class VideoRepository(private val context: Context) {
     private val searchDao = database.searchHistoryDao()
     private val folderDao = database.folderDao()
 
+    private val videoExtensions = setOf(
+        "mp4", "mkv", "webm", "avi", "mov", "m4v", "3gp", "3gpp", "flv", "ts", "mts", "m2ts", "wmv", "mpg", "mpeg"
+    )
+    private val audioExtensions = setOf(
+        "mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "wma", "amr", "alac", "aiff"
+    )
+
     suspend fun initializeDatabase() = withContext(Dispatchers.IO) {
         try {
             // Delete all dummy/sample pre-seeded videos
             videoDao.deleteSampleVideos()
         } catch (e: Exception) {
             Log.e("VideoRepository", "Error cleaning sample videos", e)
+        }
+    }
+
+    suspend fun scanStorageAndSyncMediaStore() = withContext(Dispatchers.IO) {
+        try {
+            val existingPaths = HashSet<String>()
+            try {
+                videoDao.getAllVideosSync().forEach {
+                    if (it.path.isNotBlank()) existingPaths.add(it.path)
+                }
+            } catch (_: Exception) {}
+
+            try {
+                context.contentResolver.query(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    arrayOf(MediaStore.Audio.Media.DATA),
+                    null,
+                    null,
+                    null
+                )?.use { cursor ->
+                    val col = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
+                    if (col >= 0) {
+                        while (cursor.moveToNext()) {
+                            cursor.getString(col)?.let { existingPaths.add(it) }
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+
+            val pathsToScan = ArrayList<String>()
+            val rootDirs = linkedSetOf<File>()
+            try {
+                @Suppress("DEPRECATION")
+                Environment.getExternalStorageDirectory()?.let { rootDirs.add(it) }
+            } catch (_: Exception) {}
+            listOf(
+                Environment.DIRECTORY_MOVIES,
+                Environment.DIRECTORY_DOWNLOADS,
+                Environment.DIRECTORY_DCIM,
+                Environment.DIRECTORY_MUSIC
+            ).forEach { dirType ->
+                try {
+                    @Suppress("DEPRECATION")
+                    Environment.getExternalStoragePublicDirectory(dirType)?.let { rootDirs.add(it) }
+                } catch (_: Exception) {}
+            }
+
+            fun walkDir(dir: File, depth: Int) {
+                if (depth > 6 || pathsToScan.size >= 300) return
+                val name = dir.name
+                if (name.startsWith(".") || name.equals("Android", ignoreCase = true) || name.equals("cache", ignoreCase = true)) {
+                    return
+                }
+                val children = try {
+                    dir.listFiles()
+                } catch (_: Exception) {
+                    null
+                } ?: return
+
+                for (child in children) {
+                    if (pathsToScan.size >= 300) break
+                    if (child.isDirectory) {
+                        walkDir(child, depth + 1)
+                    } else if (child.isFile && child.length() > 0L) {
+                        val ext = child.extension.lowercase()
+                        if ((ext in videoExtensions || ext in audioExtensions) && child.absolutePath !in existingPaths) {
+                            pathsToScan.add(child.absolutePath)
+                        }
+                    }
+                }
+            }
+
+            rootDirs.filter { it.exists() && it.isDirectory }.forEach { root ->
+                walkDir(root, 0)
+            }
+
+            if (pathsToScan.isNotEmpty()) {
+                withTimeoutOrNull(3000L) {
+                    suspendCancellableCoroutine<Unit> { cont ->
+                        val remaining = AtomicInteger(pathsToScan.size)
+                        MediaScannerConnection.scanFile(
+                            context,
+                            pathsToScan.toTypedArray(),
+                            null
+                        ) { _, _ ->
+                            if (remaining.decrementAndGet() <= 0 && cont.isActive) {
+                                cont.resume(Unit)
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("VideoRepository", "Error syncing storage with MediaStore", e)
         }
     }
 
@@ -53,6 +160,7 @@ class VideoRepository(private val context: Context) {
             MediaStore.Video.Media.HEIGHT,
             MediaStore.Video.Media.MIME_TYPE,
             MediaStore.Video.Media.DATE_ADDED,
+            MediaStore.Video.Media.DATE_MODIFIED,
             MediaStore.Video.Media.DATA,
             MediaStore.Video.Media.BUCKET_DISPLAY_NAME
         )
@@ -79,6 +187,7 @@ class VideoRepository(private val context: Context) {
                 val heightCol = it.getColumnIndex(MediaStore.Video.Media.HEIGHT)
                 val mimeCol = it.getColumnIndex(MediaStore.Video.Media.MIME_TYPE)
                 val dateCol = it.getColumnIndex(MediaStore.Video.Media.DATE_ADDED)
+                val dateModCol = it.getColumnIndex(MediaStore.Video.Media.DATE_MODIFIED)
                 val dataCol = it.getColumnIndex(MediaStore.Video.Media.DATA)
                 val bucketCol = it.getColumnIndex(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
 
@@ -92,7 +201,13 @@ class VideoRepository(private val context: Context) {
                     val width = if (widthCol >= 0) it.getInt(widthCol) else 0
                     val height = if (heightCol >= 0) it.getInt(heightCol) else 0
                     val mime = if (mimeCol >= 0) it.getString(mimeCol) ?: "video/mp4" else "video/mp4"
-                    val dateAdded = if (dateCol >= 0) it.getLong(dateCol) * 1000L else System.currentTimeMillis()
+                    val rawAdded = if (dateCol >= 0) it.getLong(dateCol) else 0L
+                    val rawMod = if (dateModCol >= 0) it.getLong(dateModCol) else 0L
+                    val dateAdded = when {
+                        rawAdded > 0L -> rawAdded * 1000L
+                        rawMod > 0L -> rawMod * 1000L
+                        else -> System.currentTimeMillis()
+                    }
                     val path = if (dataCol >= 0) it.getString(dataCol) ?: contentUri.toString() else contentUri.toString()
                     val folderName = if (bucketCol >= 0) it.getString(bucketCol) ?: "Internal Storage" else "Internal Storage"
                     val folderPath = try {

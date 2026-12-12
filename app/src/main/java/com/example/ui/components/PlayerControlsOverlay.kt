@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,6 +55,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,6 +112,7 @@ fun PlayerControlsOverlay(
 ) {
     var isSeeking by remember { mutableStateOf(false) }
     var seekPosition by remember { mutableFloatStateOf(0f) }
+    var showRemainingTime by rememberSaveable { mutableStateOf(false) }
 
     val effectivePos = if (isSeeking) seekPosition.toLong() else currentPositionMs
     val progress = if (durationMs > 0) (effectivePos.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
@@ -335,64 +338,6 @@ fun PlayerControlsOverlay(
                 }
             }
 
-            // CENTER PLAYBACK CONTROLS: [PREVIOUS]  [PLAY/PAUSE]  [NEXT]
-            Row(
-                modifier = Modifier
-                    .align(Alignment.Center),
-                horizontalArrangement = Arrangement.spacedBy(48.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Previous
-                IconButton(
-                    onClick = onPrevious,
-                    modifier = Modifier.size(56.dp).testTag("player_prev_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SkipPrevious,
-                        contentDescription = "Previous",
-                        tint = Color.White,
-                        modifier = Modifier.size(38.dp)
-                    )
-                }
-
-                // Play / Pause Button (Transparent / Frosted Glass with Pure White Icon)
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .background(
-                            Color(0x33FFFFFF), // Transparent glass overlay
-                            shape = CircleShape
-                        )
-                        .clip(CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    IconButton(
-                        onClick = onPlayPause,
-                        modifier = Modifier.fillMaxSize().testTag("player_play_pause_btn")
-                    ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = Color.White,
-                            modifier = Modifier.size(44.dp)
-                        )
-                    }
-                }
-
-                // Next
-                IconButton(
-                    onClick = onNext,
-                    modifier = Modifier.size(56.dp).testTag("player_next_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SkipNext,
-                        contentDescription = "Next",
-                        tint = Color.White,
-                        modifier = Modifier.size(38.dp)
-                    )
-                }
-            }
-
             // BOTTOM BAR
             Column(
                 modifier = Modifier
@@ -400,7 +345,7 @@ fun PlayerControlsOverlay(
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
-                // Seekbar Row with Timestamps (Custom design matching Photo 3)
+                // Seekbar Row with Timestamps
                 NovaPlayerSeekBar(
                     currentPositionMs = effectivePos,
                     durationMs = durationMs,
@@ -408,83 +353,254 @@ fun PlayerControlsOverlay(
                     onSeekTo = { pos ->
                         onSeekTo(pos)
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    showRemainingTime = showRemainingTime,
+                    onToggleRemainingTime = { showRemainingTime = !showRemainingTime }
                 )
 
-                // Bottom actions row
-                Row(
+                // Bottom actions + playback controls right below the seek bar
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(top = 2.dp)
                 ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Repeat mode toggle
-                        IconButton(onClick = onToggleRepeat, modifier = Modifier.size(36.dp)) {
-                            Icon(
-                                imageVector = if (isRepeatOne) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                                contentDescription = "Repeat",
-                                tint = if (isRepeatOne) NovaAccent else Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                    val useSingleRow = maxWidth >= 580.dp
 
-                        // Shuffle toggle
-                        IconButton(onClick = onToggleShuffle, modifier = Modifier.size(36.dp)) {
-                            Icon(
-                                imageVector = Icons.Default.Shuffle,
-                                contentDescription = "Shuffle",
-                                tint = if (isShuffle) NovaAccent else Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        // Playback Speed badge
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = Color(0x33FFFFFF),
-                            modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                    if (useSingleRow) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = "${playbackSpeed}x",
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
+                            Row(
+                                modifier = Modifier.align(Alignment.CenterStart),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                // Repeat mode toggle
+                                IconButton(onClick = onToggleRepeat, modifier = Modifier.size(36.dp)) {
+                                    Icon(
+                                        imageVector = if (isRepeatOne) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                                        contentDescription = "Repeat",
+                                        tint = if (isRepeatOne) NovaAccent else Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
 
-                        // Aspect ratio badge
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = Color(0x33FFFFFF),
-                            modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                                // Shuffle toggle
+                                IconButton(onClick = onToggleShuffle, modifier = Modifier.size(36.dp)) {
+                                    Icon(
+                                        imageVector = Icons.Default.Shuffle,
+                                        contentDescription = "Shuffle",
+                                        tint = if (isShuffle) NovaAccent else Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+
+                                // Playback Speed badge
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = Color(0x33FFFFFF),
+                                    modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                                ) {
+                                    Text(
+                                        text = "${playbackSpeed}x",
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+
+                                // Aspect ratio badge
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = Color(0x33FFFFFF),
+                                    modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                                ) {
+                                    Text(
+                                        text = aspectRatioMode.name,
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
+                            // Center Playback Controls: [PREVIOUS]  [PLAY/PAUSE]  [NEXT] (no circle highlight)
+                            Row(
+                                modifier = Modifier.align(Alignment.Center),
+                                horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(
+                                    onClick = onPrevious,
+                                    modifier = Modifier.size(50.dp).testTag("player_prev_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.SkipPrevious,
+                                        contentDescription = "Previous",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(33.dp)
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = onPlayPause,
+                                    modifier = Modifier.size(52.dp).testTag("player_play_pause_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                        contentDescription = if (isPlaying) "Pause" else "Play",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(40.dp)
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = onNext,
+                                    modifier = Modifier.size(50.dp).testTag("player_next_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.SkipNext,
+                                        contentDescription = "Next",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(33.dp)
+                                    )
+                                }
+                            }
+
+                            // Rotate Screen / Fullscreen
+                            IconButton(
+                                onClick = onToggleOrientation,
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .size(36.dp)
+                                    .testTag("player_orientation_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ScreenRotation,
+                                    contentDescription = "Rotate Screen",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text(
-                                text = aspectRatioMode.name,
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(26.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(
+                                    onClick = onPrevious,
+                                    modifier = Modifier.size(50.dp).testTag("player_prev_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.SkipPrevious,
+                                        contentDescription = "Previous",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(33.dp)
+                                    )
+                                }
 
-                    // Rotate Screen / Fullscreen
-                    IconButton(
-                        onClick = onToggleOrientation,
-                        modifier = Modifier.size(36.dp).testTag("player_orientation_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ScreenRotation,
-                            contentDescription = "Rotate Screen",
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
+                                IconButton(
+                                    onClick = onPlayPause,
+                                    modifier = Modifier.size(52.dp).testTag("player_play_pause_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                        contentDescription = if (isPlaying) "Pause" else "Play",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(40.dp)
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = onNext,
+                                    modifier = Modifier.size(50.dp).testTag("player_next_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.SkipNext,
+                                        contentDescription = "Next",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(33.dp)
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    IconButton(onClick = onToggleRepeat, modifier = Modifier.size(36.dp)) {
+                                        Icon(
+                                            imageVector = if (isRepeatOne) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                                            contentDescription = "Repeat",
+                                            tint = if (isRepeatOne) NovaAccent else Color.White,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+
+                                    IconButton(onClick = onToggleShuffle, modifier = Modifier.size(36.dp)) {
+                                        Icon(
+                                            imageVector = Icons.Default.Shuffle,
+                                            contentDescription = "Shuffle",
+                                            tint = if (isShuffle) NovaAccent else Color.White,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = Color(0x33FFFFFF),
+                                        modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                                    ) {
+                                        Text(
+                                            text = "${playbackSpeed}x",
+                                            color = Color.White,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = Color(0x33FFFFFF),
+                                        modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                                    ) {
+                                        Text(
+                                            text = aspectRatioMode.name,
+                                            color = Color.White,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+
+                                IconButton(
+                                    onClick = onToggleOrientation,
+                                    modifier = Modifier.size(36.dp).testTag("player_orientation_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ScreenRotation,
+                                        contentDescription = "Rotate Screen",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

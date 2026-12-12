@@ -157,7 +157,7 @@ fun PlayerScreen(
         zoomScale = 1f
         panOffsetX = 0f
         panOffsetY = 0f
-        playerManager.setBrightness(settings.videoBrightness, activity)
+        playerManager.syncBrightnessFromSystem(activity)
     }
 
     // Continue from where you stopped banner state
@@ -341,6 +341,8 @@ fun PlayerScreen(
                         player = playerManager.exoPlayer
                         useController = false
                         keepScreenOn = true
+                        setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        setKeepContentOnPlayerReset(true)
                         layoutParams = FrameLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT

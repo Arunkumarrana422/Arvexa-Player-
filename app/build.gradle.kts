@@ -17,8 +17,8 @@ android {
     applicationId = "com.my.arvexaplayer"
     minSdk = 24
     targetSdk = 36
-    versionCode = 47
-    versionName = "1.4.6"
+    versionCode = 54
+    versionName = "1.5.3"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

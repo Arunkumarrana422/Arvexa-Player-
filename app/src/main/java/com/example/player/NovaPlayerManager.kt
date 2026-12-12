@@ -572,6 +572,24 @@ class NovaPlayerManager(private val context: Context) {
         setVolume(_volumeFraction.value + deltaFraction)
     }
 
+    fun syncBrightnessFromSystem(activity: Activity?) {
+        val currentWindowBrightness = activity?.window?.attributes?.screenBrightness ?: -1f
+        val detectedFraction = if (currentWindowBrightness >= 0f) {
+            currentWindowBrightness.coerceIn(0.01f, 1.0f)
+        } else {
+            try {
+                val sysVal = android.provider.Settings.System.getInt(
+                    context.contentResolver,
+                    android.provider.Settings.System.SCREEN_BRIGHTNESS
+                )
+                (sysVal / 255f).coerceIn(0.05f, 1.0f)
+            } catch (_: Exception) {
+                0.7f
+            }
+        }
+        _brightnessFraction.value = detectedFraction
+    }
+
     fun setBrightness(fraction: Float, activity: Activity? = null) {
         val clamped = fraction.coerceIn(0.01f, 1.0f)
         _brightnessFraction.value = clamped
@@ -596,11 +614,7 @@ class NovaPlayerManager(private val context: Context) {
     }
 
     fun applyPlayerBrightness(activity: Activity?) {
-        activity?.let {
-            val lp = it.window.attributes
-            lp.screenBrightness = _brightnessFraction.value.coerceIn(0.01f, 1.0f)
-            it.window.attributes = lp
-        }
+        syncBrightnessFromSystem(activity)
     }
 
     fun adjustBrightnessBy(deltaFraction: Float, activity: Activity? = null) {

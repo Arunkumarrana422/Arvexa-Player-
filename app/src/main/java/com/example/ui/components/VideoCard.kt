@@ -50,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -478,111 +479,115 @@ fun VideoCard(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Thumbnail Box with Duration Badge & Playing Indicator
-            Box(
+            // Thumbnail Box with Duration Badge, Playing Indicator & Light Shadow
+            Surface(
                 modifier = Modifier
                     .width(136.dp)
-                    .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(5.dp))
+                    .aspectRatio(16f / 9f),
+                shape = RoundedCornerShape(5.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shadowElevation = if (isCurrentlyPlaying || isSelected) 3.dp else 2.5.dp
             ) {
-                VideoThumbnailView(
-                    video = video,
-                    modifier = Modifier.fillMaxSize()
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    VideoThumbnailView(
+                        video = video,
+                        modifier = Modifier.fillMaxSize()
+                    )
 
-                // Playing state overlay or Play Icon overlay
-                if (isCurrentlyPlaying) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color(0x88000000)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .background(Color(0xCC000000), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 7.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            NowPlayingEqualizer(barColor = NovaAccent)
-                            Text(
-                                text = "PLAYING",
-                                color = NovaAccent,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.Transparent, Color(0x99000000))
-                                )
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
+                    // Playing state overlay or Play Icon overlay
+                    if (isCurrentlyPlaying) {
                         Box(
                             modifier = Modifier
-                                .size(28.dp)
-                                .background(Color(0x66000000), CircleShape),
+                                .fillMaxSize()
+                                .background(Color(0x88000000)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.PlayArrow,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
+                            Row(
+                                modifier = Modifier
+                                    .background(Color(0xCC000000), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 7.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                NowPlayingEqualizer(barColor = NovaAccent)
+                                Text(
+                                    text = "PLAYING",
+                                    color = NovaAccent,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Transparent, Color(0x99000000))
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .background(Color(0x66000000), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Duration badge bottom-right
+                    if (video.durationMs > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(4.dp)
+                                .background(Color(0xCC000000), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = video.durationFormatted,
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
-                }
 
-                // Duration badge bottom-right
-                if (video.durationMs > 0) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(4.dp)
-                            .background(Color(0xCC000000), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = video.durationFormatted,
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold
+                    // New badge top-left
+                    if (video.isNew) {
+                        NewTagBadge(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(4.dp)
                         )
                     }
-                }
 
-                // New badge top-left
-                if (video.isNew) {
-                    NewTagBadge(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(4.dp)
-                    )
-                }
+                    // Playback progress bar at bottom of thumbnail
+                    val activePos = if (isCurrentlyPlaying) currentPosMs else video.lastPositionMs
+                    val activeDuration = if (isCurrentlyPlaying && video.durationMs > 0) video.durationMs else video.durationMs
+                    val effectiveProgress = if (activeDuration > 0) (activePos.toFloat() / activeDuration.toFloat()).coerceIn(0f, 1f) else video.progressFraction
 
-                // Playback progress bar at bottom of thumbnail
-                val activePos = if (isCurrentlyPlaying) currentPosMs else video.lastPositionMs
-                val activeDuration = if (isCurrentlyPlaying && video.durationMs > 0) video.durationMs else video.durationMs
-                val effectiveProgress = if (activeDuration > 0) (activePos.toFloat() / activeDuration.toFloat()).coerceIn(0f, 1f) else video.progressFraction
-
-                if (activePos > 0 || isCurrentlyPlaying) {
-                    LinearProgressIndicator(
-                        progress = { effectiveProgress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.5.dp)
-                            .align(Alignment.BottomCenter),
-                        color = NovaAccent,
-                        trackColor = Color(0x66FFFFFF),
-                    )
+                    if (activePos > 0 || isCurrentlyPlaying) {
+                        LinearProgressIndicator(
+                            progress = { effectiveProgress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.5.dp)
+                                .align(Alignment.BottomCenter),
+                            color = NovaAccent,
+                            trackColor = Color(0x66FFFFFF),
+                        )
+                    }
                 }
             }
 

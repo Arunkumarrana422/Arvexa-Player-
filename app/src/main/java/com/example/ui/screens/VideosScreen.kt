@@ -22,6 +22,7 @@ import com.example.domain.model.Video
 import com.example.domain.model.ViewMode
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.ListItemDivider
+import com.example.ui.components.NovaPullToRefreshBox
 import com.example.ui.components.VideoCard
 import com.example.ui.components.VideoGridCard
 
@@ -57,7 +58,9 @@ fun VideosScreen(
         }
     }
 
-    androidx.compose.foundation.layout.Column(
+    NovaPullToRefreshBox(
+        isRefreshing = isScanning,
+        onRefresh = onRefresh,
         modifier = Modifier
             .fillMaxSize()
             .testTag("videos_screen")

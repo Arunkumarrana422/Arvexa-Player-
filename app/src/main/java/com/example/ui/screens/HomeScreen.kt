@@ -72,6 +72,7 @@ import coil.request.ImageRequest
 import com.example.domain.model.Playlist
 import com.example.domain.model.Video
 import com.example.domain.model.VideoFolder
+import com.example.ui.components.NovaPullToRefreshBox
 import com.example.ui.components.VideoCard
 import com.example.ui.theme.NovaAccent
 import com.example.ui.theme.nightGlassBorder
@@ -101,6 +102,8 @@ fun HomeScreen(
     onShowVideoInfo: (Video) -> Unit,
     onDeleteVideo: (String) -> Unit,
     onShowEqualizer: () -> Unit = {},
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     isMiniPlayerActive: Boolean = false,
     selectedVideoIds: Set<String> = emptySet(),
     onToggleVideoSelection: (String) -> Unit = {}
@@ -113,6 +116,11 @@ fun HomeScreen(
         }
     }
 
+    NovaPullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize()
+    ) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -345,6 +353,7 @@ fun HomeScreen(
                 }
             }
         }
+    }
     }
 }
 

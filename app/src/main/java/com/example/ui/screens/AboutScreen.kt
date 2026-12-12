@@ -439,7 +439,7 @@ fun AboutScreen(
                         Spacer(modifier = Modifier.height(10.dp))
 
                         Text(
-                            text = "Aapka koi feedback, suggestion ya problem ho toh direct hume email karein. Hum aapki help karne ke liye taiyar hain!",
+                            text = "If you have any feedback, suggestions, or issues, feel free to email us directly. We're always happy to help!",
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 fontSize = 13.5.sp,
                                 lineHeight = 19.sp

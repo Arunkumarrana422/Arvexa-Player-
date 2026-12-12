@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import com.example.domain.model.Video
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.ListItemDivider
+import com.example.ui.components.NovaPullToRefreshBox
 import com.example.ui.components.VideoCard
 import com.example.ui.components.VideoSelectionHeader
 import com.example.ui.theme.NovaAccent
@@ -61,6 +62,8 @@ fun FavoritesScreen(
     onAddToPlaylist: (Video) -> Unit,
     onShowVideoInfo: (Video) -> Unit,
     onClearAllFavorites: () -> Unit,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     isMiniPlayerActive: Boolean = false
 ) {
     val context = LocalContext.current
@@ -140,6 +143,11 @@ fun FavoritesScreen(
             }
         }
 
+        NovaPullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize()
+        ) {
         if (favorites.isEmpty()) {
             EmptyStateView(
                 icon = Icons.Default.Favorite,
@@ -186,6 +194,7 @@ fun FavoritesScreen(
                 }
             }
         }
+        }
     }
 }
 
@@ -202,6 +211,8 @@ fun HistoryScreen(
     onToggleFavoritesBatch: (List<Video>) -> Unit = {},
     onAddToPlaylist: (Video) -> Unit,
     onShowVideoInfo: (Video) -> Unit,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     isMiniPlayerActive: Boolean = false
 ) {
     val context = LocalContext.current
@@ -266,6 +277,11 @@ fun HistoryScreen(
             }
         }
 
+        NovaPullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize()
+        ) {
         if (history.isEmpty()) {
             EmptyStateView(
                 icon = Icons.Default.History,
@@ -311,6 +327,7 @@ fun HistoryScreen(
                     }
                 }
             }
+        }
         }
     }
 }

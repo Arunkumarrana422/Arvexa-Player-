@@ -48,6 +48,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _isInPiP.value = inPiP
     }
 
+    private val _openVideoPlayerRequest = MutableStateFlow(0L)
+    val openVideoPlayerRequest: StateFlow<Long> = _openVideoPlayerRequest.asStateFlow()
+
+    fun requestOpenVideoPlayer() {
+        _openVideoPlayerRequest.value = _openVideoPlayerRequest.value + 1L
+    }
+
+    fun consumeOpenVideoPlayerRequest() {
+        _openVideoPlayerRequest.value = 0L
+    }
+
     fun clearManageStorageFlag() {
         _needManageStorage.value = false
     }
@@ -73,6 +84,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
+
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
     private val _hasStoragePermission = MutableStateFlow(false)
     val hasStoragePermission: StateFlow<Boolean> = _hasStoragePermission.asStateFlow()
@@ -271,11 +285,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun scanLibrary() {
+        if (_isScanning.value) return
         viewModelScope.launch {
             _isScanning.value = true
-            repository.scanLocalVideos()
-            musicRepository.scanLocalMusic()
-            _isScanning.value = false
+            try {
+                repository.scanLocalVideos()
+                musicRepository.scanLocalMusic()
+            } finally {
+                _isScanning.value = false
+            }
+        }
+    }
+
+    fun refreshLibrary() {
+        if (_isRefreshing.value) return
+        viewModelScope.launch {
+            _isRefreshing.value = true
+            _isScanning.value = true
+            val startMs = System.currentTimeMillis()
+            try {
+                repository.scanStorageAndSyncMediaStore()
+                repository.scanLocalVideos()
+                musicRepository.scanLocalMusic()
+                val elapsed = System.currentTimeMillis() - startMs
+                if (elapsed < 450L) {
+                    kotlinx.coroutines.delay(450L - elapsed)
+                }
+            } catch (_: Exception) {
+            } finally {
+                _isScanning.value = false
+                _isRefreshing.value = false
+            }
         }
     }
 
