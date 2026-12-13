@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -59,7 +60,6 @@ import kotlin.math.absoluteValue
 import com.example.ui.components.VideoThumbnailView
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -202,9 +202,7 @@ fun HomeScreen(
                 )
 
                 val coroutineScope = rememberCoroutineScope()
-                val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
                 val cardWidth = 245.dp
-                val horizontalPadding = ((screenWidthDp - cardWidth) / 2).coerceAtLeast(16.dp)
 
                 val realCount = continueWatching.size
                 val initialPageIndex = androidx.compose.runtime.remember(continueWatching, latestPlayedVideoId) {
@@ -238,16 +236,18 @@ fun HomeScreen(
                     }
                 }
 
-                HorizontalPager(
-                    state = pagerState,
-                    pageSize = androidx.compose.foundation.pager.PageSize.Fixed(cardWidth),
-                    contentPadding = PaddingValues(horizontal = horizontalPadding),
-                    pageSpacing = 12.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 16.dp)
-                        .testTag("continue_watching_carousel")
-                ) { page ->
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val horizontalPadding = ((maxWidth - cardWidth) / 2).coerceAtLeast(16.dp)
+                    HorizontalPager(
+                        state = pagerState,
+                        pageSize = androidx.compose.foundation.pager.PageSize.Fixed(cardWidth),
+                        contentPadding = PaddingValues(horizontal = horizontalPadding),
+                        pageSpacing = 12.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 16.dp)
+                            .testTag("continue_watching_carousel")
+                    ) { page ->
                     val actualIndex = if (realCount > 0) page % realCount else 0
                     val video = continueWatching.getOrNull(actualIndex) ?: return@HorizontalPager
                     val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue
@@ -282,6 +282,7 @@ fun HomeScreen(
                                 }
                             }
                         )
+                    }
                     }
                 }
             }

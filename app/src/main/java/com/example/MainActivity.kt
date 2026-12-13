@@ -128,7 +128,6 @@ import com.example.ui.components.IosMusicWidgetView
 import com.example.ui.components.MiniAudioPlayerBar
 import com.example.ui.components.MiniPlayerView
 import com.example.ui.components.NovaAppBar
-import com.example.ui.components.TopNavigationTabs
 import com.example.ui.components.AppUpdateFullScreen
 import com.example.ui.components.VideoInfoBottomSheet
 import com.example.ui.navigation.BottomNavItems
@@ -504,20 +503,9 @@ fun NovaPlayerApp(
     val initialOpenPlayer = remember { viewModel.openVideoPlayerRequest.value > 0L }
     val isPlayerScreen = currentRoute == Screen.Player.route || currentRoute == "player" || (currentRoute == null && initialOpenPlayer)
     val isSettingsOrInfoScreen = currentRoute == Screen.Settings.route || currentRoute == Screen.About.route || currentRoute == Screen.PrivacyPolicy.route
-    val hideMiniPlayerOnRoutes = remember(currentRoute) {
-        setOf(
-            Screen.Settings.route,
-            Screen.About.route,
-            Screen.PrivacyPolicy.route,
-            Screen.Player.route,
-            "player",
-            "settings",
-            "about",
-            "privacy_policy"
-        )
-    }
+    val isMusicScreen = currentRoute == Screen.Music.route
     val rawMiniPlayerActive = isAudioPlaying || (currentSongPlaying != null && !isPlaying)
-    val isMiniPlayerActive = rawMiniPlayerActive && !isPlayerScreen && !isSettingsOrInfoScreen && (currentRoute == null || currentRoute !in hideMiniPlayerOnRoutes)
+    val isMiniPlayerActive = rawMiniPlayerActive && isMusicScreen
 
     // Dialog & BottomSheet state
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
@@ -635,62 +623,6 @@ fun NovaPlayerApp(
         }
     }
 
-    val density = LocalDensity.current
-    var headerHeightPx by remember { mutableFloatStateOf(0f) }
-    var headerOffsetPx by remember { mutableFloatStateOf(0f) }
-    val currentSelectionMode by androidx.compose.runtime.rememberUpdatedState(isMainTabSelectionMode)
-
-    LaunchedEffect(isMainTabSelectionMode) {
-        if (isMainTabSelectionMode) {
-            headerOffsetPx = 0f
-        }
-    }
-
-    val headerNestedScrollConnection = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (currentSelectionMode || headerHeightPx <= 0f) return Offset.Zero
-                val delta = available.y
-                if (delta < 0f) { // Collapse header on scroll UP
-                    val newOffset = (headerOffsetPx + delta).coerceIn(-headerHeightPx, 0f)
-                    val consumedY = newOffset - headerOffsetPx
-                    headerOffsetPx = newOffset
-                    return Offset(0f, consumedY)
-                }
-                return Offset.Zero
-            }
-
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                if (headerHeightPx <= 0f) return Offset.Zero
-                val delta = available.y
-                if (delta > 0f) { // Unhide header ONLY when list reaches top (over-scroll)
-                    val newOffset = (headerOffsetPx + delta).coerceIn(-headerHeightPx, 0f)
-                    val consumedY = newOffset - headerOffsetPx
-                    headerOffsetPx = newOffset
-                    return Offset(0f, consumedY)
-                }
-                return Offset.Zero
-            }
-
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (headerHeightPx > 0f) {
-                    val target = if (headerOffsetPx < -headerHeightPx / 2f) -headerHeightPx else 0f
-                    Animatable(headerOffsetPx).animateTo(
-                        targetValue = target,
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                    ) {
-                        headerOffsetPx = value
-                    }
-                }
-                return super.onPostFling(consumed, available)
-            }
-        }
-    }
-
     Scaffold(
         topBar = {
             if (showTopBar) {
@@ -701,123 +633,82 @@ fun NovaPlayerApp(
                     3 -> "Playlists"
                     else -> "Arvexa Player"
                 }
-                val currentNavIndex = if (currentRoute == Screen.Music.route) {
-                    BottomNavItems.indexOfFirst { it.route == Screen.Music.route }
-                } else if (currentRoute == Screen.MainTabs.route) {
-                    pagerState.currentPage
-                } else {
-                    -1
-                }
-
-                val visibleHeaderHeightDp = if (headerHeightPx > 0f) {
-                    with(density) { (headerHeightPx + headerOffsetPx).coerceAtLeast(0f).toDp() }
-                } else {
-                    null
-                }
-
-                val headerProgress = if (headerHeightPx > 0f) {
-                    ((headerHeightPx + headerOffsetPx) / headerHeightPx).coerceIn(0f, 1f)
-                } else {
-                    1f
-                }
 
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (visibleHeaderHeightDp != null) {
-                                    Modifier.height(visibleHeaderHeightDp)
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .clipToBounds()
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .onSizeChanged { size ->
-                                    if (size.height > 0 && headerHeightPx == 0f) {
-                                        headerHeightPx = size.height.toFloat()
-                                    }
-                                }
-                                .graphicsLayer {
-                                    alpha = headerProgress
-                                    scaleY = headerProgress
-                                    scaleX = 0.85f + (0.15f * headerProgress)
-                                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
-                                }
-                        ) {
-                            val currentTab = pagerState.currentPage
-                            val activeViewMode = if (currentTab == 2) userSettings.folderViewMode else userSettings.viewMode
-                            val activeSortOption = if (currentTab == 2) userSettings.folderSortOption else userSettings.sortOption
+                    val currentTab = pagerState.currentPage
+                    val activeViewMode = if (currentTab == 2) userSettings.folderViewMode else userSettings.viewMode
+                    val activeSortOption = if (currentTab == 2) userSettings.folderSortOption else userSettings.sortOption
 
-                            NovaAppBar(
-                                title = topTitle,
-                                isRefreshing = isScanning,
-                                isUpdateAvailable = (availableUpdate != null),
-                                currentViewMode = activeViewMode,
-                                currentSortOption = activeSortOption,
-                                showViewSortButton = (currentTab in 0..2),
-                                onViewModeChange = { mode ->
-                                    if (currentTab == 2) {
-                                        viewModel.setFolderViewMode(mode)
-                                    } else {
-                                        viewModel.setViewMode(mode)
-                                    }
-                                },
-                                onSortOptionChange = { sort ->
-                                    if (currentTab == 2) {
-                                        viewModel.setFolderSortOption(sort)
-                                    } else {
-                                        viewModel.setSortOption(sort)
-                                    }
-                                },
-                                onUpdateClick = { updateManager.openUpdateScreen() },
-                                onSearchClick = { navController.navigate(Screen.Search.route) },
-                                onSettingsClick = { navController.navigate(Screen.Settings.route) },
-                                isSelectionMode = isMainTabSelectionMode,
-                                selectedCount = selectedMainTabVideos.size,
-                                allSelectedFavorites = selectedMainTabVideos.all { it.isFavorite },
-                                showSelectionInfoAction = (selectedMainTabVideos.size == 1),
-                                onClearSelection = { selectedMainTabVideoIds = emptySet() },
-                                onSelectionShare = { shareVideos(context, selectedMainTabVideos) },
-                                onSelectionFavorite = { viewModel.toggleFavoritesBatch(selectedMainTabVideos) },
-                                onSelectionInfo = { selectedMainTabVideos.singleOrNull()?.let { infoVideo = it } },
-                                onSelectionDelete = { requestDeleteVideos(selectedMainTabVideos) },
-                                selectedTitles = selectedMainTabVideos.map { it.title }
-                            )
-                        }
-                    }
-                    TopNavigationTabs(
-                        items = BottomNavItems,
-                        selectedIndex = currentNavIndex,
-                        onItemSelected = { index, item ->
-                            if (item.route == Screen.Music.route) {
-                                navController.navigate(Screen.Music.route) {
-                                    launchSingleTop = true
-                                }
+                    NovaAppBar(
+                        title = topTitle,
+                        isRefreshing = isScanning,
+                        isUpdateAvailable = (availableUpdate != null),
+                        currentViewMode = activeViewMode,
+                        currentSortOption = activeSortOption,
+                        showViewSortButton = (currentTab in 0..2),
+                        onViewModeChange = { mode ->
+                            if (currentTab == 2) {
+                                viewModel.setFolderViewMode(mode)
                             } else {
-                                if (item.route == Screen.Folders.route) {
-                                    viewModel.selectFolder(null)
-                                } else if (item.route == Screen.Playlists.route) {
-                                    viewModel.selectPlaylist(null)
-                                }
-                                if (currentRoute != Screen.MainTabs.route) {
-                                    navController.popBackStack(Screen.MainTabs.route, false)
-                                }
-                                coroutineScope.launch {
-                                    pagerState.animateScrollToPage(index)
-                                }
+                                viewModel.setViewMode(mode)
                             }
-                        }
+                        },
+                        onSortOptionChange = { sort ->
+                            if (currentTab == 2) {
+                                viewModel.setFolderSortOption(sort)
+                            } else {
+                                viewModel.setSortOption(sort)
+                            }
+                        },
+                        onUpdateClick = { updateManager.openUpdateScreen() },
+                        onSearchClick = { navController.navigate(Screen.Search.route) },
+                        onSettingsClick = { navController.navigate(Screen.Settings.route) },
+                        isSelectionMode = isMainTabSelectionMode,
+                        selectedCount = selectedMainTabVideos.size,
+                        allSelectedFavorites = selectedMainTabVideos.all { it.isFavorite },
+                        showSelectionInfoAction = (selectedMainTabVideos.size == 1),
+                        onClearSelection = { selectedMainTabVideoIds = emptySet() },
+                        onSelectionShare = { shareVideos(context, selectedMainTabVideos) },
+                        onSelectionFavorite = { viewModel.toggleFavoritesBatch(selectedMainTabVideos) },
+                        onSelectionInfo = { selectedMainTabVideos.singleOrNull()?.let { infoVideo = it } },
+                        onSelectionDelete = { requestDeleteVideos(selectedMainTabVideos) },
+                        selectedTitles = selectedMainTabVideos.map { it.title }
                     )
                 }
+            }
+        },
+        bottomBar = {
+            if (showBottomBar) {
+                val livePageOffset = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                    .coerceIn(0f, (BottomNavItems.size - 1).coerceAtLeast(0).toFloat())
+                FloatingBottomNavigationBar(
+                    items = BottomNavItems,
+                    selectedIndex = pagerState.currentPage,
+                    pageOffset = livePageOffset,
+                    onItemSelected = { index, item ->
+                        if (item.route == Screen.Music.route) {
+                            navController.navigate(Screen.Music.route) {
+                                launchSingleTop = true
+                            }
+                        } else {
+                            if (item.route == Screen.Folders.route) {
+                                viewModel.selectFolder(null)
+                            } else if (item.route == Screen.Playlists.route) {
+                                viewModel.selectPlaylist(null)
+                            }
+                            if (currentRoute != Screen.MainTabs.route) {
+                                navController.popBackStack(Screen.MainTabs.route, false)
+                            }
+                            coroutineScope.launch {
+                                pagerState.animateScrollToPage(index)
+                            }
+                        }
+                    }
+                )
             }
         },
         contentWindowInsets = WindowInsets.statusBars,
@@ -837,7 +728,6 @@ fun NovaPlayerApp(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .nestedScroll(headerNestedScrollConnection)
                 .padding(if (isPlayerScreen) androidx.compose.foundation.layout.PaddingValues(0.dp) else innerPadding)
         ) {
             Box(

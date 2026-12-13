@@ -19,12 +19,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Remove
@@ -39,6 +39,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -54,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -177,18 +180,14 @@ fun SubtitleSettingsPanelContent(
         // Off option
         TrackRow(
             title = "Subtitles Off",
-            subtitle = "Disable subtitle overlay",
             isSelected = selectedTrack == null,
-            icon = Icons.Default.SubtitlesOff,
             onClick = { onSelectTrack(null) }
         )
 
         tracks.forEach { track ->
             TrackRow(
                 title = track.label,
-                subtitle = if (track.isExternal) "External File (.srt/.vtt)" else "Embedded Track (${track.language})",
                 isSelected = selectedTrack?.id == track.id,
-                icon = Icons.Default.Subtitles,
                 onClick = { onSelectTrack(track) }
             )
         }
@@ -326,75 +325,39 @@ fun SubtitleSettingsPanelContent(
 @Composable
 private fun TrackRow(
     title: String,
-    subtitle: String,
     isSelected: Boolean,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit
 ) {
-    val trackBorder = if (isSelected) {
-        nightGlassBorder(strokeWidth = 1.5.dp, intensity = 1.35f) ?: BorderStroke(1.5.dp, NovaAccent)
-    } else {
-        BorderStroke(1.dp, Color(0xFF2A374F).copy(alpha = 0.5f))
-    }
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .border(trackBorder, RoundedCornerShape(14.dp))
-            .background(
-                if (isSelected) {
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.12f),
-                            Color(0x3322D3EE),
-                            Color(0x400B1020)
-                        )
-                    )
-                } else {
-                    Brush.linearGradient(
-                        listOf(
-                            Color(0x25162032),
-                            Color(0x25162032)
-                        )
-                    )
-                }
+            .clip(RoundedCornerShape(10.dp))
+            .selectable(
+                selected = isSelected,
+                role = Role.RadioButton,
+                onClick = onClick
             )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .testTag("subtitle_track_radio_${title.lowercase().replace(" ", "_")}")
+            .padding(horizontal = 4.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (isSelected) NovaAccent else Color(0xAAFFFFFF),
-            modifier = Modifier.size(22.dp)
+        RadioButton(
+            selected = isSelected,
+            onClick = null,
+            colors = RadioButtonDefaults.colors(
+                selectedColor = NovaAccent,
+                unselectedColor = Color(0x99FFFFFF)
+            )
         )
         Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                ),
-                color = if (isSelected) NovaAccent else Color.White
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0x99FFFFFF),
-                fontSize = 11.sp
-            )
-        }
-        if (isSelected) {
-            Icon(
-                imageVector = Icons.Default.Check,
-                contentDescription = "Selected",
-                tint = NovaAccent,
-                modifier = Modifier.size(20.dp)
-            )
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+            ),
+            color = if (isSelected) NovaAccent else Color.White,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 

@@ -10,15 +10,21 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Density
 import androidx.core.view.WindowCompat
 import com.example.domain.model.AppThemeColor
 import com.example.domain.model.ThemePreference
+
+private const val APP_UI_SCALE = 0.88f
 
 fun createDarkColorScheme(palette: AppThemeColor): ColorScheme = darkColorScheme(
     primary = palette.primary,
@@ -115,9 +121,19 @@ fun NovaPlayerTheme(
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+    val baseDensity = LocalDensity.current
+    val balancedDensity = remember(baseDensity) {
+        Density(
+            density = baseDensity.density * APP_UI_SCALE,
+            fontScale = baseDensity.fontScale
+        )
+    }
+
+    CompositionLocalProvider(LocalDensity provides balancedDensity) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content
+        )
+    }
 }
